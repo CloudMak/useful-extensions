@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<chatExport schemaVersion="1.0" platform="zalo" exportedAt="2026-11-27T10:00:00+07:00" exporter="ZaloMessagesExport/1.0.0" friendChats="1" groupChats="0">
+  <owner id="100" name="Alex"/>
+  <conversation id="300" type="friend" title="Anna K" messageCount="2" historyComplete="true">
+    <participants>
+      <participant id="100" name="Alex" isMe="true"/>
+      <participant id="300" name="Anna K"/>
+    </participants>
+    <message id="2001" sender="friend" senderId="300" time="2025-01-02T09:00:00+07:00" type="text">
+      <text>Happy new year</text>
+    </message>
+    <message id="2002" sender="me" senderId="100" time="2026-11-26T08:00:00+07:00" type="text">
+      <text>Thanks, you too</text>
+    </message>
+  </conversation>
+</chatExport>

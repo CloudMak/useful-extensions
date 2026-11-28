@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ZaloMessagesExport</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <h1>ZaloMessagesExport</h1>
+
+  <p id="not-zalo" class="warn" hidden>Open <a href="https://chat.zalo.me/" target="_blank">chat.zalo.me</a> and sign in, then click the extension again.</p>
+
+  <form id="form">
+    <label><input type="checkbox" id="includeGroups"> Include group chats</label>
+    <label><input type="checkbox" id="includeOther" checked> Include the "Other" (Khác) tab</label>
+    <label><input type="checkbox" id="skipUnread"> Skip chats with unread messages</label>
+
+    <label class="field">Only chats whose name contains
+      <input type="text" id="nameFilter" placeholder="all chats">
+    </label>
+    <label class="field">Max chats (0 = all)
+      <input type="number" id="maxChats" min="0" value="0">
+    </label>
+
+    <p class="note">The exporter opens every chat, which marks it as read. Zalo Web only has recent history; older messages are in Zalo PC or on your phone. Keep the tab open until the XML downloads.</p>
+
+    <button type="submit" id="start">Start export</button>
+  </form>
+
+  <p id="status"></p>
+
+  <script src="popup.js"></script>
+</body>
+</html>

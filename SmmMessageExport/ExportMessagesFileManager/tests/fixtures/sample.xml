@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<chatExport schemaVersion="1.0" platform="zalo" exportedAt="2026-11-20T10:00:00+07:00" exporter="ZaloMessagesExport/1.0.0" friendChats="2" groupChats="1">
+  <owner id="100" name="Alex"/>
+  <conversation id="200" type="friend" title="Lĩnh Trần" messageCount="4" firstMessageAt="2026-11-18T14:03:12+07:00" lastMessageAt="2026-11-18T14:07:00+07:00" historyComplete="true">
+    <participants>
+      <participant id="100" name="Alex" isMe="true"/>
+      <participant id="200" name="Lĩnh Trần"/>
+    </participants>
+    <message id="1001" sender="friend" senderId="200" time="2026-11-18T14:03:12+07:00" type="text">
+      <text>Did you get the tickets?</text>
+    </message>
+    <message id="1002" sender="me" senderId="100" time="2026-11-18T14:05:40+07:00" type="text" replyTo="1001">
+      <quote senderName="Lĩnh Trần">Did you get the tickets?</quote>
+      <text>Yes, two for Saturday &amp; Sunday!</text>
+    </message>
+    <message id="1003" sender="me" senderId="100" time="2026-11-18T14:06:02+07:00" type="photo">
+      <attachment kind="photo"/>
+    </message>
+    <message id="1004" sender="me" senderId="100" time="2026-11-18T14:07:00+07:00" type="text">
+      <text>See you
+at 7</text>
+    </message>
+  </conversation>
+  <conversation id="300" type="friend" title="Anna" messageCount="1" firstMessageAt="2025-01-02T09:00:00+07:00" lastMessageAt="2025-01-02T09:00:00+07:00" historyComplete="false" historyLimitedBefore="2025-01-01">
+    <participants>
+      <participant id="100" name="Alex" isMe="true"/>
+      <participant id="300" name="Anna"/>
+    </participants>
+    <message id="2001" sender="friend" senderId="300" time="2025-01-02T09:00:00+07:00" type="text">
+      <text>Happy new year</text>
+    </message>
+  </conversation>
+  <conversation id="g400" type="group" title="Board games" messageCount="2" firstMessageAt="2026-10-01T20:00:00+07:00" lastMessageAt="2026-10-01T20:01:00+07:00" historyComplete="true">
+    <participants>
+      <participant id="100" name="Alex" isMe="true"/>
+      <participant id="500" name="Minh"/>
+    </participants>
+    <message id="3001" sender="friend" senderId="500" time="2026-10-01T20:00:00+07:00" type="text">
+      <text>Game night?</text>
+    </message>
+    <message id="3002" sender="me" senderId="100" time="2026-10-01T20:01:00+07:00" type="text">
+      <text>I'm in</text>
+    </message>
+  </conversation>
+</chatExport>

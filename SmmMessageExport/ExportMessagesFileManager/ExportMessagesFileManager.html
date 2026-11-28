@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export Messages File Manager</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --line: #e1e4e9; --text: #1d2129; --muted: #6b7280;
+    --accent: #0a68ff; --accent-text: #ffffff; --sel: #e8f0ff; --me: #d9e8ff; --me-text: #0b1f3a;
+    --other: #ffffff; --ctx: #eef0f3; --hl: #ffe17a; --err: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171c; --panel: #1d2027; --line: #2d313a; --text: #e6e8ec; --muted: #99a0ab;
+      --accent: #4d8dff; --accent-text: #ffffff; --sel: #243149; --me: #1f3a66; --me-text: #e6eefc;
+      --other: #252932; --ctx: #1f232b; --hl: #806511; --err: #ff8a7a;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); display: flex; flex-direction: column;
+  }
+  button, select, input { font: inherit; color: inherit; }
+  select, input[type=search], input[type=date], input[type=text] {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: var(--panel);
+    border-radius: 6px; padding: 5px 12px; cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  header, .toolbar {
+    display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 14px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .brand { font-weight: 600; margin-right: 6px; }
+  .spacer { flex: 1; }
+  .toolbar label { display: inline-flex; align-items: center; gap: 5px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: var(--panel); padding: 5px 12px; cursor: pointer; }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
+  #search { width: 200px; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #drop {
+    flex: 1; margin: 24px; border: 2px dashed var(--line); border-radius: 14px; display: flex;
+    flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 20px;
+  }
+  #drop.over { border-color: var(--accent); background: var(--sel); }
+  #drop h2 { margin: 0; font-weight: 600; }
+  aside {
+    width: 330px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
+    display: flex; flex-direction: column; min-height: 0;
+  }
+  .side-tools { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); }
+  .side-tools input { flex: 1 1 100%; }
+  .side-tools select { flex: 1; }
+  #listInfo { padding: 6px 12px; border-bottom: 1px solid var(--line); }
+  #chatList { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+  #chatList li { padding: 8px 12px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #chatList li:hover { background: var(--bg); }
+  #chatList li.sel { background: var(--sel); }
+  #chatList .t { display: flex; gap: 6px; align-items: baseline; }
+  #chatList .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .badge { font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; color: var(--muted); flex: none; }
+  #view { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #viewHead { padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  #viewHead h2 { margin: 0; font-size: 17px; }
+  #messages { flex: 1; overflow: auto; padding: 10px 18px 30px; }
+  .row { display: flex; margin: 3px 0; }
+  .row.me { justify-content: flex-end; }
+  .bubble {
+    max-width: min(72%, 680px); padding: 6px 10px; border-radius: 12px; background: var(--other);
+    border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .row.me .bubble { background: var(--me); color: var(--me-text); border-color: transparent; }
+  .row.ctx .bubble { background: var(--ctx); color: var(--muted); border-style: dashed; font-size: 13px; }
+  .who { font-size: 12px; font-weight: 600; color: var(--accent); white-space: normal; }
+  .quote {
+    border-left: 3px solid var(--accent); padding-left: 7px; margin: 2px 0 4px; font-size: 12.5px;
+    opacity: .8; white-space: normal;
+  }
+  .att { font-size: 12.5px; opacity: .75; }
+  .meta { font-size: 11px; opacity: .65; text-align: right; margin-top: 1px; white-space: normal; }
+  .day { text-align: center; color: var(--muted); font-size: 12px; margin: 16px 0 6px; }
+  mark { background: var(--hl); color: inherit; border-radius: 2px; }
+  .more { text-align: center; padding: 12px; color: var(--muted); }
+  .overview { max-width: 760px; }
+  .overview table { border-collapse: collapse; margin: 8px 0 18px; }
+  .overview td { padding: 4px 14px 4px 0; vertical-align: top; }
+  .overview td:first-child { color: var(--muted); white-space: nowrap; }
+  #toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 8px 14px; border-radius: 8px; max-width: 90vw; box-shadow: 0 4px 16px rgba(0,0,0,.2);
+  }
+  #toast.err { background: var(--err); color: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">Export Messages File Manager</span>
+  <label class="btn primary">Open files…<input type="file" id="fileInput" accept=".xml,text/xml,application/xml" multiple hidden></label>
+  <span id="fileInfo" class="muted">No files open</span>
+  <span class="spacer"></span>
+  <button id="closeBtn" class="btn" hidden>Close files</button>
+</header>
+
+<div class="toolbar" id="toolbar" hidden>
+  <div class="seg" id="modeSeg">
+    <button data-mode="all" class="on">All messages</button>
+    <button data-mode="mine">Only mine</button>
+  </div>
+  <label id="senderWrap">Sender
+    <select id="sender"><option value="">everyone</option><option value="me">me</option><option value="friend">others</option></select>
+  </label>
+  <label id="contextWrap" hidden title="Show the other person's message before each of yours"><input type="checkbox" id="context" checked> Show what I replied to</label>
+  <label id="mediaWrap" hidden title="By default only your messages with text are shown"><input type="checkbox" id="media"> Include media without text</label>
+  <label>From <input type="date" id="since"></label>
+  <label>to <input type="date" id="until"></label>
+  <label>Type <select id="msgType"><option value="">all</option></select></label>
+  <input type="search" id="search" placeholder="Search message text">
+  <button id="resetBtn" class="btn" title="Clear the message filters">Reset</button>
+  <span class="spacer"></span>
+  <label>Save
+    <select id="scope"><option value="chat">selected chat</option><option value="list">all chats in the list</option></select>
+  </label>
+  <select id="format" title="File format">
+    <option value="text">Text (.txt)</option>
+    <option value="md">Markdown (.md)</option>
+    <option value="lines">Plain text, one message per line (.txt)</option>
+    <option value="csv">CSV for Excel / Numbers (.csv)</option>
+    <option value="json">JSON (.json)</option>
+    <option value="jsonl">JSON Lines (.jsonl)</option>
+    <option value="xml">XML, same format as input (.xml)</option>
+  </select>
+  <button id="saveBtn" class="btn primary">Save…</button>
+</div>
+
+<main>
+  <div id="drop">
+    <h2>Open chat export files</h2>
+    <div>Drop <b>.xml</b> files from ZaloMessagesExport here, or click <b>Open files…</b></div>
+    <div class="muted small">You can open several exports at once; the same chat is merged without duplicates.<br>Files stay on this computer. Nothing is uploaded.</div>
+  </div>
+  <aside id="sidebar" hidden>
+    <div class="side-tools">
+      <input type="search" id="chatSearch" placeholder="Find chat by name">
+      <select id="chatType"><option value="">all chats</option><option value="friend">friends</option><option value="group">groups</option></select>
+      <select id="sort">
+        <option value="messages">most messages</option>
+        <option value="mine">most mine</option>
+        <option value="last">latest activity</option>
+        <option value="title">name</option>
+      </select>
+    </div>
+    <div id="listInfo" class="muted small"></div>
+    <ul id="chatList"></ul>
+  </aside>
+  <section id="view" hidden>
+    <div id="viewHead"></div>
+    <div id="messages"></div>
+  </section>
+</main>
+<div id="toast" hidden></div>
+
+<script>
+'use strict';
+const VERSION = '1.0.0';
+const CHUNK = 400;
+const BOM = String.fromCharCode(0xfeff);
+const $ = (s) => document.querySelector(s);
+const state = {
+  files: [], ex: null, mode: 'all', selected: null, groups: [], byKey: new Map(), list: [],
+  items: [], rendered: 0, lastDay: '', lastCtx: null, needle: '', observer: null,
+};
+
+// ---------- helpers ----------
+function fold(s) {
+  return s.replace(/đ/g, 'd').replace(/Đ/g, 'D').normalize('NFD').replace(/\p{Mn}/gu, '').toLowerCase();
+}
+const num = (n) => n.toLocaleString('en-US');
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const sortMsgs = (arr) => arr.sort((x, y) => cmp(x.time, y.time));
+const keyOf = (c) => c.platform + ':' + c.id;
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+let toastTimer;
+function toast(msg, err) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = err ? 'err' : '';
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 7000 : 3500);
+}
+
+// ---------- reading files ----------
+function kids(node, name) {
+  const out = [];
+  for (const c of node.children) if (c.nodeName === name) out.push(c);
+  return out;
+}
+function kid(node, name) {
+  for (const c of node.children) if (c.nodeName === name) return c;
+  return null;
+}
+function attr(node, name, dflt = '') {
+  const v = node.getAttribute(name);
+  return v === null ? dflt : v;
+}
+
+function parseExport(text, name) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error(name + ': not valid XML');
+  const root = doc.documentElement;
+  if (root.nodeName !== 'chatExport') {
+    throw new Error(`${name}: not an smm-chat-export file (root element is <${root.nodeName}>)`);
+  }
+  const owner = kid(root, 'owner');
+  const ex = {
+    platform: attr(root, 'platform'), exportedAt: attr(root, 'exportedAt'), exporter: attr(root, 'exporter'),
+    schemaVersion: attr(root, 'schemaVersion', '1.0'),
+    ownerId: owner ? attr(owner, 'id') : '', ownerName: owner ? attr(owner, 'name') : '',
+    sources: [name], conversations: [],
+  };
+  for (const c of kids(root, 'conversation')) {
+    const pEl = kid(c, 'participants');
+    const participants = pEl
+      ? kids(pEl, 'participant').map((p) => ({ id: attr(p, 'id'), name: attr(p, 'name'), isMe: attr(p, 'isMe') === 'true' }))
+      : [];
+    const names = new Map(participants.filter((p) => p.name).map((p) => [p.id, p.name]));
+    const conv = {
+      id: attr(c, 'id'), type: attr(c, 'type') === 'group' ? 'group' : 'friend', title: attr(c, 'title'),
+      platform: attr(c, 'platform') || ex.platform,
+      historyComplete: attr(c, 'historyComplete', 'true') === 'true',
+      historyLimitedBefore: attr(c, 'historyLimitedBefore'), participants, messages: [],
+    };
+    for (const m of kids(c, 'message')) {
+      const t = kid(m, 'text');
+      const q = kid(m, 'quote');
+      const msg = {
+        id: attr(m, 'id'), sender: attr(m, 'sender') === 'me' ? 'me' : 'friend', senderId: attr(m, 'senderId'),
+        time: attr(m, 'time'), type: attr(m, 'type', 'text'), text: t ? t.textContent : '',
+        replyTo: attr(m, 'replyTo'), quoteSender: q ? attr(q, 'senderName') : '', quoteText: q ? q.textContent : '',
+        attachments: kids(m, 'attachment').map((a) => ({ kind: attr(a, 'kind'), name: attr(a, 'name'), url: attr(a, 'url') })),
+        sourceType: attr(m, 'sourceType'),
+      };
+      msg.senderName = msg.sender === 'me'
+        ? (ex.ownerName || 'me')
+        : (names.get(msg.senderId) || (conv.type === 'friend' ? conv.title : msg.senderId));
+      conv.messages.push(msg);
+    }
+    sortMsgs(conv.messages);
+    ex.conversations.push(conv);
+  }
+  return ex;
+}
+
+function merge(list) {
+  list = [...list].sort((a, b) => cmp(a.exportedAt, b.exportedAt));
+  if (list.length === 1) return list[0];
+  const newest = list[list.length - 1];
+  const platforms = new Set(list.map((e) => e.platform));
+  const out = {
+    ...newest, platform: platforms.size === 1 ? newest.platform : 'mixed',
+    sources: list.flatMap((e) => e.sources), conversations: [],
+  };
+  const byKey = new Map();
+  for (const e of list) {
+    for (const c of e.conversations) {
+      const key = keyOf(c);
+      const cur = byKey.get(key);
+      if (!cur) {
+        const copy = { ...c, messages: [...c.messages] };
+        byKey.set(key, copy);
+        out.conversations.push(copy);
+        continue;
+      }
+      const msgs = new Map(cur.messages.map((m) => [m.id, m]));
+      for (const m of c.messages) msgs.set(m.id, m);
+      cur.messages = sortMsgs([...msgs.values()]);
+      cur.title = c.title || cur.title;
+      cur.participants = c.participants.length ? c.participants : cur.participants;
+      if (cur.historyComplete || c.historyComplete) {
+        cur.historyComplete = true;
+        cur.historyLimitedBefore = '';
+      } else {
+        cur.historyLimitedBefore = [cur.historyLimitedBefore, c.historyLimitedBefore].filter(Boolean).sort()[0] || '';
+      }
+    }
+  }
+  return out;
+}
+
+// ---------- filters ----------
+function currentFilter() {
+  const mine = state.mode === 'mine';
+  const type = $('#msgType').value;
+  const types = type ? [type] : [];
+  return {
+    mine, types,
+    since: $('#since').value, until: $('#until').value,
+    sender: mine ? 'me' : $('#sender').value,
+    needText: mine && !types.length && !$('#media').checked,
+    search: $('#search').value.trim(),
+    context: mine && $('#context').checked,
+  };
+}
+const isFiltering = (f) => Boolean(f.mine || f.since || f.until || f.types.length || f.search || f.sender);
+
+function makeKeep(f) {
+  const needle = f.search ? fold(f.search) : '';
+  return (m) => {
+    if (f.since && m.time.slice(0, f.since.length) < f.since) return false;
+    if (f.until && m.time.slice(0, f.until.length) > f.until) return false;
+    if (f.sender && m.sender !== f.sender) return false;
+    if (f.types.length && !f.types.includes(m.type)) return false;
+    if (f.needText && !m.text.trim()) return false;
+    if (needle) {
+      if (m._fold === undefined) m._fold = fold(m.text);
+      if (!m._fold.includes(needle)) return false;
+    }
+    return true;
+  };
+}
+
+/** [{conv, items: [{m, ctx}]}]; ctx = the other person's latest message before m (with context on). */
+function collect(convs, keep, withContext, dropEmpty) {
+  const groups = [];
+  for (const c of convs) {
+    const items = [];
+    let lastOther = null;
+    for (const m of c.messages) {
+      if (keep(m)) items.push({ m, ctx: withContext ? lastOther : null });
+      if (m.sender !== 'me') lastOther = m;
+    }
+    if (items.length || !dropEmpty) groups.push({ conv: c, items });
+  }
+  return groups;
+}
+
+// ---------- output formats (same as the emfm command line) ----------
+const when = (t) => t.slice(0, 16).replace('T', ' ');
+function short(s, n = 60) {
+  s = s.split(/\s+/).filter(Boolean).join(' ');
+  return s.length <= n ? s : s.slice(0, n - 1) + '…';
+}
+function body(m) {
+  const p = [];
+  if (m.quoteText || m.quoteSender) p.push(`[↪ ${m.quoteSender || '?'}: ${short(m.quoteText)}]`);
+  if (m.type === 'recalled') p.push('[recalled]');
+  if (m.text) p.push(m.text);
+  for (const a of m.attachments) p.push(a.name ? `[${a.kind}: ${a.name}]` : `[${a.kind}]`);
+  if (!p.length) p.push(`[${m.type}]`);
+  return p.join(' ');
+}
+const indent = (s, pad) => s.replace(/\n/g, '\n' + pad);
+function groupHeader(c, items, mine) {
+  const bits = [c.title || c.id, c.type, `${items.length} ${mine ? 'of my messages' : 'messages'}`];
+  if (items.length && !mine) bits.push(`${items[0].m.time.slice(0, 10)} – ${items[items.length - 1].m.time.slice(0, 10)}`);
+  if (!c.historyComplete && !mine) bits.push(`history before ${c.historyLimitedBefore || '?'} missing`);
+  return bits.join(' · ');
+}
+
+function writeText(groups, mine) {
+  const out = [];
+  for (const { conv, items } of groups) {
+    out.push(`=== ${groupHeader(conv, items, mine)} ===`);
+    let shown = null;
+    for (const { m, ctx } of items) {
+      if (mine) { // only my messages: no dates, times or names
+        if (ctx && ctx !== shown) {
+          shown = ctx;
+          out.push(`  > ${ctx.senderName}: ${indent(body(ctx), '    ')}`);
+        }
+        out.push('- ' + indent(body(m), '  '));
+        continue;
+      }
+      if (ctx && ctx !== shown) {
+        shown = ctx;
+        out.push(`                  >${ctx.senderName}: ${indent(body(ctx), '                    ')}`);
+      }
+      const prefix = `${when(m.time)}  ${m.senderName}: `;
+      out.push(prefix + indent(body(m), ' '.repeat(prefix.length)));
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+function writeMd(groups, mine) {
+  const out = [];
+  for (const { conv, items } of groups) {
+    out.push(`## ${groupHeader(conv, items, mine)}\n`);
+    let day = '';
+    let shown = null;
+    for (const { m, ctx } of items) {
+      if (mine) {
+        if (ctx && ctx !== shown) {
+          shown = ctx;
+          out.push(`\n> ${ctx.senderName}: ${indent(body(ctx), '> ')}\n`);
+        }
+        out.push(`- ${indent(body(m), '  ')}`);
+        continue;
+      }
+      if (m.time.slice(0, 10) !== day) {
+        day = m.time.slice(0, 10);
+        out.push(`\n### ${day}\n`);
+      }
+      if (ctx && ctx !== shown) {
+        shown = ctx;
+        out.push(`> ${ctx.senderName}: ${indent(body(ctx), '> ')}\n>`);
+      }
+      out.push(`- **${m.time.slice(11, 16)}** ${m.senderName}: ${indent(body(m), '  ')}`);
+    }
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+function writeLines(groups) {
+  let s = '';
+  for (const { items } of groups) {
+    for (const { m } of items) if (m.text.trim()) s += m.text.split(/\r\n|\r|\n/).join(' / ') + '\n';
+  }
+  return s;
+}
+
+const FIELDS = ['platform', 'conversationId', 'conversationTitle', 'conversationType', 'messageId', 'time',
+  'sender', 'senderId', 'senderName', 'type', 'text', 'replyTo', 'quoteSender', 'quoteText',
+  'attachments', 'contextSender', 'contextTime', 'contextText'];
+
+function row(c, m, ctx, flat) {
+  const atts = m.attachments.map((a) => ({ kind: a.kind, name: a.name, url: a.url }));
+  const d = {
+    platform: c.platform, conversationId: c.id, conversationTitle: c.title, conversationType: c.type,
+    messageId: m.id, time: m.time, sender: m.sender, senderId: m.senderId, senderName: m.senderName,
+    type: m.type, text: m.text, replyTo: m.replyTo, quoteSender: m.quoteSender, quoteText: m.quoteText,
+    attachments: flat
+      ? atts.map((a) => a.kind + (a.name || a.url ? ':' + (a.name || a.url) : '')).join('; ')
+      : atts,
+  };
+  if (ctx) Object.assign(d, { contextSender: ctx.senderName, contextTime: ctx.time, contextText: body(ctx) });
+  return d;
+}
+
+function csvCell(v) {
+  v = v === undefined || v === null ? '' : String(v);
+  return /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+function writeCsv(groups) {
+  const hasCtx = groups.some((g) => g.items.some((i) => i.ctx));
+  const fields = hasCtx ? FIELDS : FIELDS.slice(0, -3);
+  const lines = [fields.join(',')];
+  for (const { conv, items } of groups) {
+    for (const { m, ctx } of items) {
+      const r = row(conv, m, ctx, true);
+      lines.push(fields.map((f) => csvCell(r[f])).join(','));
+    }
+  }
+  return lines.join('\n') + '\n';
+}
+function writeJson(groups) {
+  const rows = [];
+  for (const { conv, items } of groups) for (const { m, ctx } of items) rows.push(row(conv, m, ctx, false));
+  return JSON.stringify(rows, null, 2) + '\n';
+}
+function writeJsonl(groups) {
+  let s = '';
+  for (const { conv, items } of groups) for (const { m, ctx } of items) s += JSON.stringify(row(conv, m, ctx, false)) + '\n';
+  return s;
+}
+
+const xesc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function xattrs(pairs) {
+  let out = '';
+  for (const [k, v] of pairs) {
+    if (v === undefined || v === null || v === '') continue;
+    const e = xesc(String(v)).replace(/"/g, '&quot;').replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;');
+    out += ` ${k}="${e}"`;
+  }
+  return out;
+}
+function xmlMessage(m) {
+  const head = xattrs([['id', m.id], ['sender', m.sender], ['senderId', m.senderId], ['time', m.time],
+    ['type', m.type], ['replyTo', m.replyTo], ['sourceType', m.sourceType]]);
+  const inner = [];
+  if (m.quoteText || m.quoteSender) inner.push(`      <quote${xattrs([['senderName', m.quoteSender]])}>${xesc(m.quoteText)}</quote>`);
+  if (m.text) inner.push(`      <text>${xesc(m.text)}</text>`);
+  for (const a of m.attachments) inner.push(`      <attachment${xattrs([['kind', a.kind], ['name', a.name], ['url', a.url]])}/>`);
+  if (!inner.length) return `    <message${head}/>`;
+  return `    <message${head}>\n${inner.join('\n')}\n    </message>`;
+}
+function writeXml(ex, convs) {
+  const friends = convs.filter((c) => c.type !== 'group');
+  const groups = convs.filter((c) => c.type === 'group');
+  const exporter = ex.sources.length === 1 ? ex.exporter : `ExportMessagesFileManager/${VERSION}`;
+  const out = ['<?xml version="1.0" encoding="UTF-8"?>',
+    '<chatExport' + xattrs([['schemaVersion', ex.schemaVersion || '1.0'], ['platform', ex.platform],
+      ['exportedAt', ex.exportedAt], ['exporter', exporter], ['friendChats', friends.length],
+      ['groupChats', groups.length]]) + '>'];
+  if (ex.ownerId || ex.ownerName) out.push(`  <owner${xattrs([['id', ex.ownerId], ['name', ex.ownerName]])}/>`);
+  for (const c of friends.concat(groups)) {
+    const msgs = c.messages;
+    out.push('  <conversation' + xattrs([
+      ['id', c.id], ['type', c.type], ['title', c.title], ['platform', ex.platform === 'mixed' ? c.platform : ''],
+      ['messageCount', msgs.length], ['firstMessageAt', msgs.length ? msgs[0].time : ''],
+      ['lastMessageAt', msgs.length ? msgs[msgs.length - 1].time : ''],
+      ['historyComplete', c.historyComplete ? 'true' : 'false'],
+      ['historyLimitedBefore', c.historyComplete ? '' : c.historyLimitedBefore]]) + '>');
+    out.push('    <participants>');
+    for (const p of c.participants) {
+      out.push(`      <participant${xattrs([['id', p.id], ['name', p.name], ['isMe', p.isMe ? 'true' : '']])}/>`);
+    }
+    out.push('    </participants>');
+    for (const m of msgs) out.push(xmlMessage(m));
+    out.push('  </conversation>');
+  }
+  out.push('</chatExport>');
+  return out.join('\n') + '\n';
+}
+
+const WRITERS = { text: writeText, md: writeMd, lines: writeLines, csv: writeCsv, json: writeJson, jsonl: writeJsonl };
+const EXT = { text: 'txt', md: 'md', lines: 'txt', csv: 'csv', json: 'json', jsonl: 'jsonl', xml: 'xml' };
+const MIME = { text: 'text/plain', md: 'text/markdown', lines: 'text/plain', csv: 'text/csv', json: 'application/json', jsonl: 'application/x-ndjson', xml: 'application/xml' };
+
+// ---------- loading ----------
+async function openFiles(fileList) {
+  const files = [...fileList].filter((f) => f.size > 0);
+  if (!files.length) return;
+  $('#fileInfo').textContent = 'Opening…';
+  const errors = [];
+  for (const f of files) {
+    try {
+      loadText(f.name, await f.text(), false);
+    } catch (e) {
+      errors.push(e.message);
+    }
+  }
+  refreshAll();
+  if (errors.length) toast(errors.join('\n'), true);
+}
+
+function loadText(name, text, refresh = true) {
+  const ex = parseExport(text, name);
+  state.files = state.files.filter((e) => e.sources[0] !== name).concat([ex]);
+  if (refresh) refreshAll();
+  return ex.conversations.length;
+}
+
+function refreshAll() {
+  const has = state.files.length > 0;
+  state.ex = has ? merge(state.files) : null;
+  $('#drop').hidden = has;
+  $('#toolbar').hidden = $('#sidebar').hidden = $('#view').hidden = !has;
+  $('#closeBtn').hidden = !has;
+  if (!has) {
+    $('#fileInfo').textContent = 'No files open';
+    state.selected = null;
+    return;
+  }
+  const ex = state.ex;
+  for (const c of ex.conversations) c._mine = c.messages.reduce((n, m) => n + (m.sender === 'me'), 0);
+  const names = ex.sources.join(', ');
+  $('#fileInfo').textContent = `${ex.sources.length === 1 ? names : ex.sources.length + ' files: ' + names} · `
+    + `${num(ex.conversations.length)} chats · ${num(ex.conversations.reduce((n, c) => n + c.messages.length, 0))} messages`;
+  const types = new Map();
+  for (const c of ex.conversations) for (const m of c.messages) types.set(m.type, (types.get(m.type) || 0) + 1);
+  const sel = $('#msgType');
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">all</option>';
+  for (const [t, n] of [...types].sort((a, b) => b[1] - a[1])) {
+    const o = el('option', '', `${t} (${num(n)})`);
+    o.value = t;
+    sel.appendChild(o);
+  }
+  sel.value = types.has(keep) ? keep : '';
+  if (state.selected && !ex.conversations.some((c) => keyOf(c) === state.selected)) state.selected = null;
+  recompute();
+}
+
+// ---------- chat list ----------
+function recompute() {
+  const f = currentFilter();
+  state.needle = f.search ? fold(f.search) : '';
+  state.groups = collect(state.ex.conversations, makeKeep(f), f.context, isFiltering(f));
+  state.byKey = new Map(state.groups.map((g) => [keyOf(g.conv), g]));
+  renderList();
+  renderView();
+}
+
+function renderList() {
+  const q = fold($('#chatSearch').value.trim());
+  const type = $('#chatType').value;
+  const sort = $('#sort').value;
+  let list = state.groups.filter((g) => (!type || g.conv.type === type)
+    && (!q || fold(g.conv.title).includes(q) || fold(g.conv.id) === q));
+  const key = {
+    messages: (g) => -g.items.length,
+    mine: (g) => -g.conv._mine,
+    last: (g) => g.conv.messages.length ? g.conv.messages[g.conv.messages.length - 1].time : '',
+    title: (g) => fold(g.conv.title),
+  }[sort];
+  list = list.slice().sort((a, b) => (sort === 'last' ? cmp(key(b), key(a)) : cmp(key(a), key(b))));
+  state.list = list;
+
+  const f = currentFilter();
+  const total = list.reduce((n, g) => n + g.items.length, 0);
+  $('#listInfo').textContent = `${num(list.length)} chats · ${num(total)} ${f.mine ? 'of my messages' : 'messages'}`
+    + (isFiltering(f) && !f.mine ? ' match' : '');
+
+  const ul = $('#chatList');
+  ul.innerHTML = '';
+  const frag = document.createDocumentFragment();
+  const ov = el('li', state.selected ? '' : 'sel');
+  ov.dataset.key = '';
+  ov.appendChild(el('div', 'name', 'Overview'));
+  ov.appendChild(el('div', 'muted small', 'Summary of the open files'));
+  frag.appendChild(ov);
+  for (const g of list) {
+    const c = g.conv;
+    const li = el('li', keyOf(c) === state.selected ? 'sel' : '');
+    li.dataset.key = keyOf(c);
+    const t = el('div', 't');
+    t.appendChild(el('span', 'name', c.title || c.id));
+    if (c.type === 'group') t.appendChild(el('span', 'badge', 'group'));
+    if (!c.historyComplete) t.appendChild(el('span', 'badge', 'partial'));
+    li.appendChild(t);
+    const last = c.messages.length ? c.messages[c.messages.length - 1].time.slice(0, 10) : '–';
+    const counts = isFiltering(f)
+      ? `${num(g.items.length)} shown · ${num(c.messages.length)} total`
+      : `${num(c.messages.length)} messages · ${num(c._mine)} mine`;
+    li.appendChild(el('div', 'muted small', `${counts} · last ${last}`));
+    frag.appendChild(li);
+  }
+  ul.appendChild(frag);
+}
+
+// ---------- message view ----------
+function appendHighlighted(parent, text, needle) {
+  if (!needle) {
+    parent.appendChild(document.createTextNode(text));
+    return;
+  }
+  let folded = '';
+  const starts = [];
+  const ends = [];
+  let i = 0;
+  for (const ch of text) {
+    const f = fold(ch);
+    for (let k = 0; k < f.length; k++) {
+      folded += f[k];
+      starts.push(i);
+      ends.push(i + ch.length);
+    }
+    i += ch.length;
+  }
+  let pos = 0;
+  let from = 0;
+  for (;;) {
+    const at = folded.indexOf(needle, from);
+    if (at < 0) break;
+    const s = starts[at];
+    const e = ends[at + needle.length - 1];
+    if (s > pos) parent.appendChild(document.createTextNode(text.slice(pos, s)));
+    parent.appendChild(el('mark', '', text.slice(s, e)));
+    pos = e;
+    from = at + needle.length;
+  }
+  if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+}
+
+function bubble(m, conv, cls) {
+  const row = el('div', 'row ' + (m.sender === 'me' ? 'me' : 'other') + (cls ? ' ' + cls : ''));
+  const b = el('div', 'bubble');
+  if (cls === 'ctx') b.appendChild(el('div', 'small', 'replying to:'));
+  if (m.sender !== 'me' && conv.type === 'group') b.appendChild(el('div', 'who', m.senderName));
+  if (m.quoteText || m.quoteSender) {
+    const q = el('div', 'quote');
+    q.appendChild(el('b', '', (m.quoteSender || '?') + ': '));
+    q.appendChild(document.createTextNode(short(m.quoteText, 160)));
+    b.appendChild(q);
+  }
+  if (m.type === 'recalled') b.appendChild(el('div', 'att', '[message recalled]'));
+  if (m.text) {
+    const t = el('div', 'txt');
+    appendHighlighted(t, m.text, cls === 'ctx' ? '' : state.needle);
+    b.appendChild(t);
+  }
+  for (const a of m.attachments) {
+    b.appendChild(el('div', 'att', `[${a.kind}${a.name ? ': ' + a.name : ''}]${a.url ? ' ' + a.url : ''}`));
+  }
+  if (!m.text && !m.attachments.length && m.type !== 'recalled') b.appendChild(el('div', 'att', `[${m.type}]`));
+  b.appendChild(el('div', 'meta', m.time.slice(11, 16) + (m.type !== 'text' ? ' · ' + m.type : '')));
+  row.appendChild(b);
+  return row;
+}
+
+function renderView() {
+  const head = $('#viewHead');
+  const box = $('#messages');
+  if (state.observer) state.observer.disconnect();
+  head.innerHTML = '';
+  box.innerHTML = '';
+  box.scrollTop = 0;
+  if (!state.selected) {
+    renderOverview(head, box);
+    return;
+  }
+  const conv = state.ex.conversations.find((c) => keyOf(c) === state.selected);
+  const g = state.byKey.get(state.selected);
+  const items = g ? g.items : [];
+  const f = currentFilter();
+  head.appendChild(el('h2', '', conv.title || conv.id));
+  const bits = [conv.type === 'group' ? 'group chat' : 'friend chat',
+    `${num(conv.messages.length)} messages (${num(conv._mine)} mine)`];
+  if (conv.messages.length) bits.push(`${conv.messages[0].time.slice(0, 10)} – ${conv.messages[conv.messages.length - 1].time.slice(0, 10)}`);
+  if (isFiltering(f)) bits.push(`${num(items.length)} shown`);
+  if (!conv.historyComplete) bits.push(`older history missing (before ${conv.historyLimitedBefore || '?'})`);
+  head.appendChild(el('div', 'muted small', bits.join(' · ')));
+  if (!items.length) {
+    box.appendChild(el('div', 'more', 'No messages match the filters.'));
+    return;
+  }
+  state.items = items;
+  state.conv = conv;
+  state.rendered = 0;
+  state.lastDay = '';
+  state.lastCtx = null;
+  renderMore();
+}
+
+function renderMore() {
+  const box = $('#messages');
+  const old = box.querySelector('.more');
+  if (old) old.remove();
+  const frag = document.createDocumentFragment();
+  const end = Math.min(state.items.length, state.rendered + CHUNK);
+  for (let i = state.rendered; i < end; i++) {
+    const { m, ctx } = state.items[i];
+    const day = m.time.slice(0, 10);
+    if (day !== state.lastDay) {
+      state.lastDay = day;
+      const d = new Date(day + 'T12:00:00');
+      frag.appendChild(el('div', 'day', isNaN(d) ? day
+        : d.toLocaleDateString(undefined, { weekday: 'short', year: 'numeric', month: 'long', day: 'numeric' })));
+    }
+    if (ctx && ctx !== state.lastCtx) {
+      state.lastCtx = ctx;
+      frag.appendChild(bubble(ctx, state.conv, 'ctx'));
+    }
+    frag.appendChild(bubble(m, state.conv, ''));
+  }
+  state.rendered = end;
+  box.appendChild(frag);
+  if (end < state.items.length) {
+    const more = el('div', 'more', `Showing ${num(end)} of ${num(state.items.length)} · scroll for more`);
+    box.appendChild(more);
+    state.observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        state.observer.disconnect();
+        renderMore();
+      }
+    }, { root: box, rootMargin: '600px' });
+    state.observer.observe(more);
+  }
+}
+
+function renderOverview(head, box) {
+  const ex = state.ex;
+  const convs = ex.conversations;
+  const msgs = convs.flatMap((c) => c.messages);
+  const times = msgs.map((m) => m.time).sort();
+  const mine = msgs.filter((m) => m.sender === 'me');
+  const types = new Map();
+  for (const m of msgs) types.set(m.type, (types.get(m.type) || 0) + 1);
+  head.appendChild(el('h2', '', 'Overview'));
+  head.appendChild(el('div', 'muted small', 'Pick a chat on the left to read it.'));
+  const wrap = el('div', 'overview');
+  const table = el('table');
+  const rows = [
+    ['Files', ex.sources.join(', ')],
+    ['Platform', ex.platform],
+    ['Exported', `${ex.exportedAt.replace('T', ' ').slice(0, 16)} (${ex.exporter})`],
+    ['Owner', ex.ownerName || ex.ownerId || '–'],
+    ['Chats', `${num(convs.length)} (friends ${num(convs.filter((c) => c.type === 'friend').length)}, `
+      + `groups ${num(convs.filter((c) => c.type === 'group').length)}, empty ${num(convs.filter((c) => !c.messages.length).length)})`],
+    ['Messages', `${num(msgs.length)} (mine ${num(mine.length)}, my messages with text ${num(mine.filter((m) => m.text.trim()).length)})`],
+    ['Dates', times.length ? `${times[0].slice(0, 10)} – ${times[times.length - 1].slice(0, 10)}` : '–'],
+    ['Incomplete chats', `${num(convs.filter((c) => !c.historyComplete).length)} with missing older history`],
+    ['Message types', [...types].sort((a, b) => b[1] - a[1]).map(([t, n]) => `${t} ${num(n)}`).join(', ')],
+  ];
+  for (const [k, v] of rows) {
+    const tr = el('tr');
+    tr.appendChild(el('td', '', k));
+    tr.appendChild(el('td', '', v));
+    table.appendChild(tr);
+  }
+  wrap.appendChild(table);
+  const tips = el('div', 'muted');
+  tips.innerHTML = '<b>Tips</b><br>'
+    + '• <b>Only mine</b> shows just your own messages; <b>Show what I replied to</b> adds the message you answered.<br>'
+    + '• Filters (dates, type, search) apply to the chat list, the chat view and to <b>Save</b>.<br>'
+    + '• <b>Save</b> → <i>all chats in the list</i> writes every chat that is visible on the left into one file.<br>'
+    + '• Name search and text search ignore case and accents (“linh” finds “Lĩnh”).';
+  wrap.appendChild(tips);
+  box.appendChild(wrap);
+}
+
+// ---------- saving ----------
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
+}
+const safeName = (s) => (s.replace(/[\\/:*?"<>|\x00-\x1f]+/g, '_').replace(/^[ ._]+|[ ._]+$/g, '').slice(0, 60) || 'chat');
+
+function save() {
+  const fmt = $('#format').value;
+  const scope = $('#scope').value;
+  const f = currentFilter();
+  let groups;
+  let label;
+  if (scope === 'chat') {
+    if (!state.selected) {
+      toast('Pick a chat on the left first, or choose "all chats in the list".', true);
+      return;
+    }
+    const g = state.byKey.get(state.selected);
+    groups = g ? [g] : [];
+    const conv = state.ex.conversations.find((c) => keyOf(c) === state.selected);
+    label = safeName(conv.title || conv.id);
+  } else {
+    groups = state.list;
+    label = 'all-chats';
+  }
+  const count = groups.reduce((n, g) => n + g.items.length, 0);
+  if (!count) {
+    toast('Nothing to save: no messages match the filters.', true);
+    return;
+  }
+  const text = fmt === 'xml'
+    ? writeXml(state.ex, groups.map((g) => ({ ...g.conv, messages: g.items.map((i) => i.m) })))
+    : WRITERS[fmt](groups, f.mine);
+  const name = `${state.ex.platform || 'chats'}-${label}-${f.mine ? 'mine' : 'messages'}-${stamp()}.${EXT[fmt]}`;
+  const blob = new Blob(fmt === 'csv' ? [BOM, text] : [text], { type: MIME[fmt] + ';charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast(`Saved ${name}: ${num(groups.length)} chats, ${num(count)} messages (check your Downloads folder)`);
+}
+
+// ---------- events ----------
+$('#fileInput').addEventListener('change', (e) => { openFiles(e.target.files); e.target.value = ''; });
+$('#closeBtn').addEventListener('click', () => { state.files = []; refreshAll(); });
+document.addEventListener('dragover', (e) => { e.preventDefault(); $('#drop').classList.add('over'); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) $('#drop').classList.remove('over'); });
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  $('#drop').classList.remove('over');
+  if (e.dataTransfer && e.dataTransfer.files.length) openFiles(e.dataTransfer.files);
+});
+
+$('#modeSeg').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  state.mode = b.dataset.mode;
+  for (const x of $('#modeSeg').children) x.classList.toggle('on', x === b);
+  const mine = state.mode === 'mine';
+  $('#senderWrap').hidden = mine;
+  $('#contextWrap').hidden = !mine;
+  $('#mediaWrap').hidden = !mine;
+  recompute();
+});
+for (const id of ['#sender', '#context', '#media', '#since', '#until', '#msgType']) {
+  $(id).addEventListener('change', recompute);
+}
+let searchTimer;
+$('#search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(recompute, 250); });
+$('#resetBtn').addEventListener('click', () => {
+  for (const id of ['#since', '#until', '#search']) $(id).value = '';
+  $('#msgType').value = '';
+  $('#sender').value = '';
+  $('#media').checked = false;
+  recompute();
+});
+$('#chatSearch').addEventListener('input', renderList);
+$('#chatType').addEventListener('change', renderList);
+$('#sort').addEventListener('change', renderList);
+$('#chatList').addEventListener('click', (e) => {
+  const li = e.target.closest('li');
+  if (!li) return;
+  state.selected = li.dataset.key || null;
+  for (const x of $('#chatList').children) x.classList.toggle('sel', x === li);
+  renderView();
+});
+$('#saveBtn').addEventListener('click', save);
+
+// For scripted testing: window.emfm.loadText(name, xmlText)
+window.emfm = { loadText, state, writers: WRITERS, writeXml };
+</script>
+</body>
+</html>

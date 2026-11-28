@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "ZaloMessagesExport",
+  "version": "1.0.0",
+  "description": "Export your Zalo Web chats to XML for analysis.",
+  "permissions": ["scripting", "activeTab"],
+  "host_permissions": ["https://chat.zalo.me/*"],
+  "action": {
+    "default_title": "ZaloMessagesExport",
+    "default_popup": "popup/popup.html"
+  }
+}
