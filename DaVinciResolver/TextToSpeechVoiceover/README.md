@@ -26,16 +26,25 @@ The installer:
 | What | Where |
 |---|---|
 | Resolve script | `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\Fish Voiceover.lua` |
-| Background helper | `%APPDATA%\FishVoiceoverResolve\fish_service.pyw` (started now and on every Windows sign-in via the Startup shortcut `Fish Voiceover for Resolve`) |
-| Settings | `%APPDATA%\FishVoiceoverResolve\config.json` |
+| Background helper | `%USERPROFILE%\Documents\FishVoiceoverResolve\fish_service.pyw` |
+| Autostart | Task Scheduler task `Fish Voiceover for Resolve`: starts the helper at sign-in and relaunches it every 5 minutes if it stopped |
+| Settings | `%USERPROFILE%\Documents\FishVoiceoverResolve\config.json` |
 | Exchange folder | `%USERPROFILE%\Documents\FishVoiceoverResolve\queue` |
+| Helper log | `%USERPROFILE%\Documents\FishVoiceoverResolve\service.log` |
+
+Everything except the Resolve script lives under Documents: Resolve can't list AppData, and AppData files written
+from packaged apps (e.g. a terminal inside the Claude app) can be invisible to other programs.
 
 To update after code changes, run `install.ps1` again (settings are kept).
 
 ### Uninstall
 
-Delete the Resolve script, the `%APPDATA%\FishVoiceoverResolve` and `Documents\FishVoiceoverResolve` folders,
-the Startup shortcut (`shell:startup`), and stop `pythonw.exe` running `fish_service.pyw`.
+```powershell
+Unregister-ScheduledTask -TaskName "Fish Voiceover for Resolve" -Confirm:$false
+Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" | ? { $_.CommandLine -like "*fish_service.pyw*" } | % { Stop-Process -Id $_.ProcessId }
+Remove-Item "$env:APPDATA\Blackmagic Design\DaVinci Resolve\Support\Fusion\Scripts\Utility\Fish Voiceover.lua"
+Remove-Item "$env:USERPROFILE\Documents\FishVoiceoverResolve" -Recurse
+```
 
 ## User guide
 
@@ -92,7 +101,8 @@ Free Resolve runs Workspace scripts in a Lua sandbox without file I/O, processes
 
 ## Troubleshooting
 
-- Nothing opens after choosing the script: the helper isn't running — run `install.ps1` again or start
-  `pythonw "%APPDATA%\FishVoiceoverResolve\fish_service.pyw"`.
+- Nothing opens after choosing the script: the helper isn't running. It is relaunched within 5 minutes by the
+  scheduled task; to start it at once run `schtasks /run /tn "Fish Voiceover for Resolve"`.
+  Helper errors are in `Documents\FishVoiceoverResolve\service.log`.
 - Errors from the script appear as a **Fish Voiceover** message box; details are also in
   `%APPDATA%\Blackmagic Design\DaVinci Resolve\Support\logs\ResolveDebug.txt` (search `FISHVO`).

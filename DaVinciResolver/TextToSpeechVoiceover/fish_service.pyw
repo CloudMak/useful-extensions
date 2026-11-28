@@ -7,9 +7,10 @@ import array, ctypes, datetime, glob, io, json, os, re, sys, threading, time, ur
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "FishVoiceoverResolve")
-# Resolve's MediaStorage can't list AppData, so the queue lives under Documents.
-QUEUE = os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Documents", "FishVoiceoverResolve", "queue")
+# Everything lives under Documents: Resolve's MediaStorage can't list AppData, and AppData writes made
+# from packaged (MSIX) apps can be virtualized and invisible to other processes.
+APP_DIR = os.path.join(os.environ.get("USERPROFILE", os.path.expanduser("~")), "Documents", "FishVoiceoverResolve")
+QUEUE = os.path.join(APP_DIR, "queue")
 RESOLVE_LOG = os.path.join(os.environ.get("APPDATA", ""), "Blackmagic Design", "DaVinci Resolve", "Support", "logs", "ResolveDebug.txt")
 CONFIG = os.path.join(APP_DIR, "config.json")
 MODELS = ["s2.1-pro", "s2-pro", "s2.1-pro-free", "s1", "drama-3"]
@@ -395,7 +396,24 @@ class Service:
         top.destroy()
 
     def run(self):
+        self.root.report_callback_exception = lambda *exc: log_error("Tk callback", exc)
         self.root.mainloop()
+
+
+LOG = os.path.join(APP_DIR, "service.log")
+
+
+def log_error(where, exc_info=None):
+    import traceback
+    try:
+        os.makedirs(APP_DIR, exist_ok=True)
+        if os.path.exists(LOG) and os.path.getsize(LOG) > 512 * 1024:
+            os.replace(LOG, LOG + ".old")
+        with open(LOG, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {where}\n")
+            f.write("".join(traceback.format_exception(*exc_info)) if exc_info else traceback.format_exc())
+    except Exception:
+        pass
 
 
 def single_instance():
@@ -405,4 +423,15 @@ def single_instance():
 
 if __name__ == "__main__":
     if single_instance():
-        Service().run()
+        try:
+            with open(LOG, "a", encoding="utf-8") as f:
+                f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S} started pid {os.getpid()}\n")
+        except OSError:
+            pass
+        while True:
+            try:
+                Service().run()
+                break
+            except Exception:
+                log_error("crash, restarting")
+                time.sleep(5)
