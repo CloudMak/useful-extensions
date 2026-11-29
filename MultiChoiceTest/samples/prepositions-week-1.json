@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "key": "prepositions-week-1",
+  "title": "Prepositions: Week 1",
+  "description": "Preposition mistakes from the first week.",
+  "settings": {
+    "shuffleQuestions": true,
+    "shuffleOptions": true
+  },
+  "questions": [
+    {
+      "key": "depend-on",
+      "type": "single",
+      "text": "It depends ___ the weather.",
+      "options": [
+        { "number": 1, "text": "on" },
+        { "number": 2, "text": "of" },
+        { "number": 3, "text": "from" }
+      ],
+      "correct": [1],
+      "explanation": "depend on — always with on"
+    },
+    {
+      "key": "since-for",
+      "type": "multiple",
+      "text": "Which sentences are correct?",
+      "options": [
+        { "number": 1, "text": "I have been here since Monday." },
+        { "number": 2, "text": "I am here since Monday." },
+        { "number": 3, "text": "I've lived here for two years." }
+      ],
+      "correct": [1, 3],
+      "explanation": "since/for require Present Perfect."
+    }
+  ]
+}

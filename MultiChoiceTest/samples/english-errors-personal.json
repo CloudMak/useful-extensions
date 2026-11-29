@@ -1,0 +1,1686 @@
+{
+  "version": 1,
+  "key": "english-errors-personal",
+  "title": "English Grammar and Usage: Personal Error Quiz",
+  "description": "Тест на основе категорий ошибок из EnglishPhrasesFix. Один правильный ответ на вопрос. Варианты с ошибками созданы специально для теста. Контекст уточняет смысл там, где возможны разные корректные формулировки.",
+  "settings": {
+    "shuffleQuestions": true,
+    "shuffleOptions": true
+  },
+  "questions": [
+    {
+      "key": "q001",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«What she will do in dalat?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "What she will do in Da Lat?"
+        },
+        {
+          "number": 2,
+          "text": "What will do she in Da Lat?"
+        },
+        {
+          "number": 3,
+          "text": "What will she do in Da Lat?"
+        },
+        {
+          "number": 4,
+          "text": "What does she will do in Da Lat?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "В прямом вопросе will ставится перед подлежащим, а смысловой глагол после него."
+    },
+    {
+      "key": "q002",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Nice, so if you will free today we can go»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Nice, so if you are free today, we can to go."
+        },
+        {
+          "number": 2,
+          "text": "Nice, so if you will free today, we can go."
+        },
+        {
+          "number": 3,
+          "text": "Nice, so if you free today, we can go."
+        },
+        {
+          "number": 4,
+          "text": "Nice, so if you are free today, we can go."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "В обычном условии о будущем после if используется Present Simple; free требует be. После can нет to."
+    },
+    {
+      "key": "q003",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can I rent bike for 1 month?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Can I rent a bikes for one month?"
+        },
+        {
+          "number": 2,
+          "text": "Can I rent a bike for one month?"
+        },
+        {
+          "number": 3,
+          "text": "Can I rent bike for one month?"
+        },
+        {
+          "number": 4,
+          "text": "Can I rent an bike for one month?"
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Неопределенный предмет в единственном числе требует a/an. Bike начинается с согласного звука."
+    },
+    {
+      "key": "q004",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«We can meet after you have a dinner with your friends»\n\nРечь об обычном приеме пищи, не об организованном мероприятии.",
+      "options": [
+        {
+          "number": 1,
+          "text": "We can meet after you have dinner with your friends."
+        },
+        {
+          "number": 2,
+          "text": "We can meet after you having dinner with your friends."
+        },
+        {
+          "number": 3,
+          "text": "We can meet after you have to dinner with your friends."
+        },
+        {
+          "number": 4,
+          "text": "We can meet after you have an dinner with your friends."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Для обычного приема пищи используется have dinner без артикля. A dinner возможно для отдельного мероприятия."
+    },
+    {
+      "key": "q005",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can I come after 30 minutes?»\n\nВы спрашиваете разрешение прийти ровно через 30 минут от текущего момента.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I will come in 30 minutes."
+        },
+        {
+          "number": 2,
+          "text": "Can I come on 30 minutes?"
+        },
+        {
+          "number": 3,
+          "text": "Can I come at 30 minutes?"
+        },
+        {
+          "number": 4,
+          "text": "Can I come in 30 minutes?"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "In обозначает время через заданный интервал от настоящего момента. Can I сохраняет запрос разрешения, а не утверждение. After допускает более поздний момент."
+    },
+    {
+      "key": "q006",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I’m waiting you»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I'm waiting for you."
+        },
+        {
+          "number": 2,
+          "text": "I'm waiting to you."
+        },
+        {
+          "number": 3,
+          "text": "I'm waiting at you."
+        },
+        {
+          "number": 4,
+          "text": "I'm waiting you."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Перед человеком, которого ждут, используется wait for."
+    },
+    {
+      "key": "q007",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I’m in gym»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I'm in gym."
+        },
+        {
+          "number": 2,
+          "text": "I'm in the gym."
+        },
+        {
+          "number": 3,
+          "text": "I'm in to the gym."
+        },
+        {
+          "number": 4,
+          "text": "I'm in an gym."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Gym является исчисляемым существительным; здесь нужен определитель the."
+    },
+    {
+      "key": "q008",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«What your favorite way to relax?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "What are your favorite way to relax?"
+        },
+        {
+          "number": 2,
+          "text": "What your favorite way to relax?"
+        },
+        {
+          "number": 3,
+          "text": "What does your favorite way to relax?"
+        },
+        {
+          "number": 4,
+          "text": "What is your favorite way to relax?"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "В полном вопросе с подлежащим в единственном числе нужен is."
+    },
+    {
+      "key": "q009",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«how do you think?»\n\nВы спрашиваете мнение собеседника.",
+      "options": [
+        {
+          "number": 1,
+          "text": "What do you think?"
+        },
+        {
+          "number": 2,
+          "text": "What does you think?"
+        },
+        {
+          "number": 3,
+          "text": "What are you think?"
+        },
+        {
+          "number": 4,
+          "text": "What you do think?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Для запроса мнения используется What do you think? How спрашивает о способе."
+    },
+    {
+      "key": "q010",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«what is wrong with this topics?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "What is wrong with these topic?"
+        },
+        {
+          "number": 2,
+          "text": "What is wrong with this topic are?"
+        },
+        {
+          "number": 3,
+          "text": "What is wrong with these topics?"
+        },
+        {
+          "number": 4,
+          "text": "What is wrong with this topics?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "These согласуется с множественным topics."
+    },
+    {
+      "key": "q011",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Yes, it’s good idea»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Yes, it's an good idea."
+        },
+        {
+          "number": 2,
+          "text": "Yes, it's a good ideas."
+        },
+        {
+          "number": 3,
+          "text": "Yes, it's a good idea."
+        },
+        {
+          "number": 4,
+          "text": "Yes, it's good idea."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Исчисляемое idea в единственном числе требует артикля. Перед good используется a."
+    },
+    {
+      "key": "q012",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I payed for 5 months.»\n\nРечь об уже совершенной оплате.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I payed for five months."
+        },
+        {
+          "number": 2,
+          "text": "I pay for five months."
+        },
+        {
+          "number": 3,
+          "text": "I have pay for five months."
+        },
+        {
+          "number": 4,
+          "text": "I paid for five months."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Прошедшая форма pay в значении оплаты: paid."
+    },
+    {
+      "key": "q013",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can you tell how can I make a copy of door key?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Can you tell me how I can make a copy of the door key?"
+        },
+        {
+          "number": 2,
+          "text": "Can you tell me how I can make a copy of door key?"
+        },
+        {
+          "number": 3,
+          "text": "Can you tell me how can I make a copy of the door key?"
+        },
+        {
+          "number": 4,
+          "text": "Can you tell me how I can to make a copy of the door key?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "В косвенном вопросе прямой порядок слов: how I can. Door key требует определителя; после can нет to."
+    },
+    {
+      "key": "q014",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Let’s meet in sunday»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Let's meet in Sunday."
+        },
+        {
+          "number": 2,
+          "text": "Let's meet on Sunday."
+        },
+        {
+          "number": 3,
+          "text": "Let's meet to Sunday."
+        },
+        {
+          "number": 4,
+          "text": "Let's meet at Sunday."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Перед днем недели используется on."
+    },
+    {
+      "key": "q015",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«We can go to cinema»\n\nВы предлагаете пойти в кино; используйте обычное британское выражение.",
+      "options": [
+        {
+          "number": 1,
+          "text": "We can go to the cinema."
+        },
+        {
+          "number": 2,
+          "text": "We can to go to the cinema."
+        },
+        {
+          "number": 3,
+          "text": "We can go at the cinema."
+        },
+        {
+          "number": 4,
+          "text": "We can go to cinema."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "В британском английском устойчивое выражение go to the cinema. После can нет to."
+    },
+    {
+      "key": "q016",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«23th of july»",
+      "options": [
+        {
+          "number": 1,
+          "text": "The 23st of July."
+        },
+        {
+          "number": 2,
+          "text": "The 23rd of July."
+        },
+        {
+          "number": 3,
+          "text": "The 23th of July."
+        },
+        {
+          "number": 4,
+          "text": "The 23nd of July."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Для 23 используется окончание rd, поскольку число оканчивается на 3 и не является 13."
+    },
+    {
+      "key": "q017",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I live alone in 1br appartments»\n\nВы живете один в одной квартире с одной спальней.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I live alone in a one-bedroom appartments."
+        },
+        {
+          "number": 2,
+          "text": "I live alone in an one-bedroom apartment."
+        },
+        {
+          "number": 3,
+          "text": "I live alone in one-bedroom apartment."
+        },
+        {
+          "number": 4,
+          "text": "I live alone in a one-bedroom apartment."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Apartment пишется с одной p. Речь об одной квартире; нужен a перед звуком /w/ в one."
+    },
+    {
+      "key": "q018",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«In your place?»\n\nВы уточняете, состоится ли встреча у собеседника дома.",
+      "options": [
+        {
+          "number": 1,
+          "text": "On your place?"
+        },
+        {
+          "number": 2,
+          "text": "To your place at?"
+        },
+        {
+          "number": 3,
+          "text": "At you place?"
+        },
+        {
+          "number": 4,
+          "text": "At your place?"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Для уточнения места встречи естественно at your place. In your place может значить «на твоем месте»."
+    },
+    {
+      "key": "q019",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Let’s look in evening»\n\nВы предлагаете посмотреть, как сложится ситуация вечером.",
+      "options": [
+        {
+          "number": 1,
+          "text": "Let's see in an evening."
+        },
+        {
+          "number": 2,
+          "text": "Let's see in evening."
+        },
+        {
+          "number": 3,
+          "text": "Let's see on the evening."
+        },
+        {
+          "number": 4,
+          "text": "Let's see in the evening."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "В обычном выражении о времени суток используется in the evening."
+    },
+    {
+      "key": "q020",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I should to make more efforts»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I should to make more effort."
+        },
+        {
+          "number": 2,
+          "text": "I should makes more effort."
+        },
+        {
+          "number": 3,
+          "text": "I should making more effort."
+        },
+        {
+          "number": 4,
+          "text": "I should make more effort."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "После should используется начальная форма глагола без to."
+    },
+    {
+      "key": "q021",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I want sleep alone today»\n\nРечь о сне предстоящей ночью.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I want to sleeping alone tonight."
+        },
+        {
+          "number": 2,
+          "text": "I want sleep alone tonight."
+        },
+        {
+          "number": 3,
+          "text": "I want to sleep alone tonight."
+        },
+        {
+          "number": 4,
+          "text": "I want sleeps alone tonight."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Want + to + infinitive. Tonight естественно для сна предстоящей ночью."
+    },
+    {
+      "key": "q022",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«What was in that messages?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "What was in those messages?"
+        },
+        {
+          "number": 2,
+          "text": "What was in that messages?"
+        },
+        {
+          "number": 3,
+          "text": "What was in those message?"
+        },
+        {
+          "number": 4,
+          "text": "What were in that messages?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Those соответствует множественному messages."
+    },
+    {
+      "key": "q023",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Why did you sent me it»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Why did you sent it to me?"
+        },
+        {
+          "number": 2,
+          "text": "Why did you sending it to me?"
+        },
+        {
+          "number": 3,
+          "text": "Why did you send it to me?"
+        },
+        {
+          "number": 4,
+          "text": "Why did you sends it to me?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "После did используется начальная форма send, не sent."
+    },
+    {
+      "key": "q024",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I’m not sure that I will able to wake up before 9.30 ))»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I'm not sure I'll be able wake up before 9:30."
+        },
+        {
+          "number": 2,
+          "text": "I'm not sure I'll be can wake up before 9:30."
+        },
+        {
+          "number": 3,
+          "text": "I'm not sure I'll be able to wake up before 9:30."
+        },
+        {
+          "number": 4,
+          "text": "I'm not sure I'll able to wake up before 9:30."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Able является прилагательным. После will требуется be; далее able to + infinitive."
+    },
+    {
+      "key": "q025",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can you make some photos today?»\n\nВы просите сделать несколько снимков камерой.",
+      "options": [
+        {
+          "number": 1,
+          "text": "Can you take some photos today?"
+        },
+        {
+          "number": 2,
+          "text": "Can you taking some photos today?"
+        },
+        {
+          "number": 3,
+          "text": "Can you do some photos today?"
+        },
+        {
+          "number": 4,
+          "text": "Can you take some photo today?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Для обычного фотографирования используется take photos. После can нужен инфинитив без to."
+    },
+    {
+      "key": "q026",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«No I don’t have girlfriend»",
+      "options": [
+        {
+          "number": 1,
+          "text": "No, I don't have an girlfriend."
+        },
+        {
+          "number": 2,
+          "text": "No, I don't have a girlfriend."
+        },
+        {
+          "number": 3,
+          "text": "No, I don't have girlfriend."
+        },
+        {
+          "number": 4,
+          "text": "No, I doesn't have a girlfriend."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Girlfriend в единственном числе требует артикля a; с I используется don't."
+    },
+    {
+      "key": "q027",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I live here for 3 years»\n\nВы до сих пор живете здесь.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I have lived here since three years."
+        },
+        {
+          "number": 2,
+          "text": "I have lived here for three years."
+        },
+        {
+          "number": 3,
+          "text": "I live here for three years."
+        },
+        {
+          "number": 4,
+          "text": "I have live here for three years."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Продолжающееся проживание описывается Present Perfect; for вводит длительность."
+    },
+    {
+      "key": "q028",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can you make massage for me?»\n\nВы просите собеседника сделать вам массаж.",
+      "options": [
+        {
+          "number": 1,
+          "text": "Can you give me a massage?"
+        },
+        {
+          "number": 2,
+          "text": "Can you giving me a massage?"
+        },
+        {
+          "number": 3,
+          "text": "Can you give me massage?"
+        },
+        {
+          "number": 4,
+          "text": "Can you give to me a massage?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Устойчивое сочетание give someone a massage; после can используется give."
+    },
+    {
+      "key": "q029",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I can advice you place for ear cleaning»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I can advice you a place to get your ears cleaned."
+        },
+        {
+          "number": 2,
+          "text": "I can recommending a place to get your ears cleaned."
+        },
+        {
+          "number": 3,
+          "text": "I can recommend place to get your ears cleaned."
+        },
+        {
+          "number": 4,
+          "text": "I can recommend a place to get your ears cleaned."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Recommend a place означает порекомендовать место. Advice является существительным, advise глаголом."
+    },
+    {
+      "key": "q030",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Hello! Can I extend the lease for 1 month, because I need stay here longer)»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Hello! Can I extend the lease by one month because I need to staying here longer?"
+        },
+        {
+          "number": 2,
+          "text": "Hello! Can I extend the lease by one month because I need to stay here longer?"
+        },
+        {
+          "number": 3,
+          "text": "Hello! Can I extend the lease by one month because I need stay here longer?"
+        },
+        {
+          "number": 4,
+          "text": "Hello! I will extend the lease by one month because I need to stay here longer."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Need требует to перед инфинитивом. Запрос разрешения сохраняется как Can I."
+    },
+    {
+      "key": "q031",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Why do you think I want more then social dance?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Why do you think I want more that social dancing?"
+        },
+        {
+          "number": 2,
+          "text": "Why does you think I want more than social dancing?"
+        },
+        {
+          "number": 3,
+          "text": "Why do you think I want more then social dancing?"
+        },
+        {
+          "number": 4,
+          "text": "Why do you think I want more than social dancing?"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "В сравнении используется more than, а then означает «затем»."
+    },
+    {
+      "key": "q032",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I go to home.»\n\nВы сейчас направляетесь домой.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I'm go home."
+        },
+        {
+          "number": 2,
+          "text": "I'm going at home."
+        },
+        {
+          "number": 3,
+          "text": "I'm going to home."
+        },
+        {
+          "number": 4,
+          "text": "I'm going home."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "При движении home обычно употребляется без to. Для действия сейчас используется am going."
+    },
+    {
+      "key": "q033",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I made visarun today. I got tired»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I did a visarun today. I got tired."
+        },
+        {
+          "number": 2,
+          "text": "I did visa run today. I got tired."
+        },
+        {
+          "number": 3,
+          "text": "I did a visa run today. I got tired."
+        },
+        {
+          "number": 4,
+          "text": "I did an visa run today. I got tired."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Visa run пишется раздельно и в данном случае требует a. Do a visa run является естественным сочетанием."
+    },
+    {
+      "key": "q034",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Yes i tryed»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Yes, I tryed."
+        },
+        {
+          "number": 2,
+          "text": "Yes, I tried."
+        },
+        {
+          "number": 3,
+          "text": "Yes, I tryd."
+        },
+        {
+          "number": 4,
+          "text": "Yes, I trayed."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "При образовании Past Simple от try конечная y меняется на i перед ed."
+    },
+    {
+      "key": "q035",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«You are really good person»",
+      "options": [
+        {
+          "number": 1,
+          "text": "You are really good person."
+        },
+        {
+          "number": 2,
+          "text": "You are an really good person."
+        },
+        {
+          "number": 3,
+          "text": "You are a really good persons."
+        },
+        {
+          "number": 4,
+          "text": "You are a really good person."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Исчисляемое person в единственном числе требует a перед прилагательными."
+    },
+    {
+      "key": "q036",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«how long do you live here?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "How long do you live here?"
+        },
+        {
+          "number": 2,
+          "text": "How long have you live here?"
+        },
+        {
+          "number": 3,
+          "text": "How long have you lived here?"
+        },
+        {
+          "number": 4,
+          "text": "How long has you lived here?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Для длительности проживания до настоящего используется Present Perfect. С you нужно have."
+    },
+    {
+      "key": "q037",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Wonderful hairs»\n\nВы делаете комплимент волосам в целом, а не отдельным волоскам.",
+      "options": [
+        {
+          "number": 1,
+          "text": "You have wonderful hair is."
+        },
+        {
+          "number": 2,
+          "text": "You have a wonderful hair."
+        },
+        {
+          "number": 3,
+          "text": "You has wonderful hair."
+        },
+        {
+          "number": 4,
+          "text": "You have wonderful hair."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Hair при описании волос в целом неисчисляемое; hairs означает отдельные волоски."
+    },
+    {
+      "key": "q038",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«You told about some advices for clothes»",
+      "options": [
+        {
+          "number": 1,
+          "text": "You mentioned some advice about clothing."
+        },
+        {
+          "number": 2,
+          "text": "You mentioned some advice about clothings."
+        },
+        {
+          "number": 3,
+          "text": "You mentioned some advices about clothing."
+        },
+        {
+          "number": 4,
+          "text": "You mentioned an advice about clothing."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Advice и clothing в данном значении неисчисляемые."
+    },
+    {
+      "key": "q039",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Evening is good for me. Morning depends of time»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Evening works for me. Morning depends to the time."
+        },
+        {
+          "number": 2,
+          "text": "Evening works for me. Morning depends on the time."
+        },
+        {
+          "number": 3,
+          "text": "Evening works for me. Morning depend on the time."
+        },
+        {
+          "number": 4,
+          "text": "Evening works for me. Morning depends of the time."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Depend требует on; с morning в единственном числе используется depends."
+    },
+    {
+      "key": "q040",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«How do you fill?»\n\nВы спрашиваете о самочувствии.",
+      "options": [
+        {
+          "number": 1,
+          "text": "How do you feel?"
+        },
+        {
+          "number": 2,
+          "text": "How do you fill?"
+        },
+        {
+          "number": 3,
+          "text": "How do you feels?"
+        },
+        {
+          "number": 4,
+          "text": "How does you feel?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Feel означает чувствовать себя, fill означает наполнять. После do используется feel."
+    },
+    {
+      "key": "q041",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«How much coffee do you drink everyday?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "How much coffee do you drink every day?"
+        },
+        {
+          "number": 2,
+          "text": "How much coffee does you drink every day?"
+        },
+        {
+          "number": 3,
+          "text": "How much coffee do you drinks every day?"
+        },
+        {
+          "number": 4,
+          "text": "How much coffee do you drink everyday?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Every day обозначает частоту; everyday является прилагательным."
+    },
+    {
+      "key": "q042",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Wow you looks so cool»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Wow, you are look so cool!"
+        },
+        {
+          "number": 2,
+          "text": "Wow, you looks so cool!"
+        },
+        {
+          "number": 3,
+          "text": "Wow, you looking so cool!"
+        },
+        {
+          "number": 4,
+          "text": "Wow, you look so cool!"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "С you в Present Simple используется look без s."
+    },
+    {
+      "key": "q043",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Why u not just get to know each other and have a sex after several weeks?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Why doesn't you just get to know each other and have sex after several weeks?"
+        },
+        {
+          "number": 2,
+          "text": "Why don't you just get to know each other and have sex after several weeks?"
+        },
+        {
+          "number": 3,
+          "text": "Why don't you just get to know each other and having sex after several weeks?"
+        },
+        {
+          "number": 4,
+          "text": "Why don't you just get to know each other and have a sex after several weeks?"
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Have sex употребляется без артикля. Вопрос с you требует don't; параллельные глаголы get и have имеют начальную форму."
+    },
+    {
+      "key": "q044",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Are you understand?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Are you understand?"
+        },
+        {
+          "number": 2,
+          "text": "Do you understand?"
+        },
+        {
+          "number": 3,
+          "text": "Do you understands?"
+        },
+        {
+          "number": 4,
+          "text": "Does you understand?"
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Understand является смысловым глаголом; для вопроса Present Simple с you используется do."
+    },
+    {
+      "key": "q045",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«It’s your photos? Right?»\n\nВы уточняете, принадлежат ли фотографии собеседнику.",
+      "options": [
+        {
+          "number": 1,
+          "text": "These are your photo, right?"
+        },
+        {
+          "number": 2,
+          "text": "These is your photos, right?"
+        },
+        {
+          "number": 3,
+          "text": "These are your photos, right?"
+        },
+        {
+          "number": 4,
+          "text": "This is your photos, right?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "При указании на несколько фотографий используются these + are + photos."
+    },
+    {
+      "key": "q046",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Could you join to me?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Could you to join me?"
+        },
+        {
+          "number": 2,
+          "text": "Could you joining me?"
+        },
+        {
+          "number": 3,
+          "text": "Could you join to me?"
+        },
+        {
+          "number": 4,
+          "text": "Could you join me?"
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "Join в значении присоединиться к человеку используется без to; после could также нет to."
+    },
+    {
+      "key": "q047",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Let’s go to listen music to club together or eat something tasty?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Shall we go to a club together to listen to music or eat something tasty?"
+        },
+        {
+          "number": 2,
+          "text": "Shall we go to a club together to listen music or eat something tasty?"
+        },
+        {
+          "number": 3,
+          "text": "Shall we go to club together to listen to music or eat something tasty?"
+        },
+        {
+          "number": 4,
+          "text": "Shall we go to a club together to listen to music or eating something tasty?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Listen требует to перед объектом; a club требует артикля; listen и eat параллельны."
+    },
+    {
+      "key": "q048",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«This time is not comfortable.»\n\nВы говорите о неудобном времени встречи.",
+      "options": [
+        {
+          "number": 1,
+          "text": "This time is not convenience for me."
+        },
+        {
+          "number": 2,
+          "text": "This time is not conveniently for me."
+        },
+        {
+          "number": 3,
+          "text": "This time is not convenient for me."
+        },
+        {
+          "number": 4,
+          "text": "This time does not convenient for me."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "При описании удобства времени используется прилагательное convenient."
+    },
+    {
+      "key": "q049",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«why you decided to make exercises?»\n\nРечь о выполнении, а не составлении упражнений.",
+      "options": [
+        {
+          "number": 1,
+          "text": "Why did you decide to do exercise are?"
+        },
+        {
+          "number": 2,
+          "text": "Why did you decide to doing exercises?"
+        },
+        {
+          "number": 3,
+          "text": "Why did you decide to do exercises?"
+        },
+        {
+          "number": 4,
+          "text": "Why did you decided to do exercises?"
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "Для выполнения упражнений используется do exercises; после did нужна форма decide."
+    },
+    {
+      "key": "q050",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I suggested you to meet in neutral place.»\n\nВы ранее предложили встретиться вместе в нейтральном месте.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I suggested that we meet in a neutral place."
+        },
+        {
+          "number": 2,
+          "text": "I suggested that we to meet in a neutral place."
+        },
+        {
+          "number": 3,
+          "text": "I suggested that we meet in neutral place."
+        },
+        {
+          "number": 4,
+          "text": "I suggested us to meet in a neutral place."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Suggest + that + subject + base verb. Перед neutral place нужен a."
+    },
+    {
+      "key": "q051",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Can I reserve table for tomorrow, on 11am at Marina central tower?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Can I reserve table for tomorrow at 11 a.m. at Marina Central Tower?"
+        },
+        {
+          "number": 2,
+          "text": "Can I reserve a table for tomorrow at 11 a.m. at Marina Central Tower?"
+        },
+        {
+          "number": 3,
+          "text": "Can I reserve a table for tomorrow in 11 a.m. at Marina Central Tower?"
+        },
+        {
+          "number": 4,
+          "text": "Can I reserve a table for tomorrow on 11 a.m. at Marina Central Tower?"
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "At используется с конкретным временем; table требует a."
+    },
+    {
+      "key": "q052",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Does I need passport?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Do I needs a passport?"
+        },
+        {
+          "number": 2,
+          "text": "Do I need a passport?"
+        },
+        {
+          "number": 3,
+          "text": "Does I need a passport?"
+        },
+        {
+          "number": 4,
+          "text": "Do I need passport?"
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "В вопросе с I используется do, после него need без s. Passport требует a."
+    },
+    {
+      "key": "q053",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«There is 41 question, we can teach only part from all this questions right?»",
+      "options": [
+        {
+          "number": 1,
+          "text": "There are 41 questions. We can teach only some of them, right?"
+        },
+        {
+          "number": 2,
+          "text": "There are 41 questions. We can to teach only some of them, right?"
+        },
+        {
+          "number": 3,
+          "text": "There are 41 question. We can teach only some of them, right?"
+        },
+        {
+          "number": 4,
+          "text": "There is 41 questions. We can teach only some of them, right?"
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "There are согласуется с множественным числом; 41 questions требует plural; после can нет to."
+    },
+    {
+      "key": "q054",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«My invitation to have a dinner still works)»\n\nВы напоминаете, что приглашение остается в силе.",
+      "options": [
+        {
+          "number": 1,
+          "text": "My invitation to have dinner still stand."
+        },
+        {
+          "number": 2,
+          "text": "My invitation to have dinner still standing."
+        },
+        {
+          "number": 3,
+          "text": "My invitation to have dinner still is stand."
+        },
+        {
+          "number": 4,
+          "text": "My invitation to have dinner still stands."
+        }
+      ],
+      "correct": [
+        4
+      ],
+      "explanation": "An invitation still stands означает, что приглашение остается в силе; singular invitation требует stands."
+    },
+    {
+      "key": "q055",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I wroted down this words.»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I wrote down this words."
+        },
+        {
+          "number": 2,
+          "text": "I wrote down these words."
+        },
+        {
+          "number": 3,
+          "text": "I wroted down these words."
+        },
+        {
+          "number": 4,
+          "text": "I written down these words."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Past Simple от write: wrote. These согласуется с words."
+    },
+    {
+      "key": "q056",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Hi, I found room with mirror in d1.»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Hi, I found a room with a mirror in District 1."
+        },
+        {
+          "number": 2,
+          "text": "Hi, I found room with a mirror in District 1."
+        },
+        {
+          "number": 3,
+          "text": "Hi, I found an room with a mirror in District 1."
+        },
+        {
+          "number": 4,
+          "text": "Hi, I found a room with mirror in District 1."
+        }
+      ],
+      "correct": [
+        1
+      ],
+      "explanation": "Room и mirror здесь являются неопределенными исчисляемыми существительными в единственном числе."
+    },
+    {
+      "key": "q057",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I payed but haven’t get access»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I payed, but I haven't received access."
+        },
+        {
+          "number": 2,
+          "text": "I paid, but I haven't received access."
+        },
+        {
+          "number": 3,
+          "text": "I paid, but I haven't get access."
+        },
+        {
+          "number": 4,
+          "text": "I paid, but I hasn't received access."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Pay имеет форму paid. Present Perfect требует have + past participle; с I используется have."
+    },
+    {
+      "key": "q058",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«It depends of a day.»",
+      "options": [
+        {
+          "number": 1,
+          "text": "It depend on the day."
+        },
+        {
+          "number": 2,
+          "text": "It depends on the day."
+        },
+        {
+          "number": 3,
+          "text": "It depends of the day."
+        },
+        {
+          "number": 4,
+          "text": "It depends at the day."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Устойчивое сочетание depend on; с it используется depends."
+    },
+    {
+      "key": "q059",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I invited you to have a dinner and you always busy.»",
+      "options": [
+        {
+          "number": 1,
+          "text": "I invited you to have dinner, and you is always busy."
+        },
+        {
+          "number": 2,
+          "text": "I invited you to have dinner, and you are always busy."
+        },
+        {
+          "number": 3,
+          "text": "I invited you to have dinner, and you do always busy."
+        },
+        {
+          "number": 4,
+          "text": "I invited you to have dinner, and you always busy."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Перед прилагательным busy в полной конструкции требуется be: you are. Для обычного приема пищи have dinner."
+    },
+    {
+      "key": "q060",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I live here 3 month.»\n\nВы все еще живете здесь.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I have live here for three months."
+        },
+        {
+          "number": 2,
+          "text": "I have lived here for three months."
+        },
+        {
+          "number": 3,
+          "text": "I have lived here since three months."
+        },
+        {
+          "number": 4,
+          "text": "I have lived here for three month."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "После three используется months. Для длительности до настоящего нужен Present Perfect с for."
+    },
+    {
+      "key": "q061",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«Don’t forget do it everyday.»",
+      "options": [
+        {
+          "number": 1,
+          "text": "Don't forget do it every day."
+        },
+        {
+          "number": 2,
+          "text": "Don't forget to do it every day."
+        },
+        {
+          "number": 3,
+          "text": "Don't forget to doing it every day."
+        },
+        {
+          "number": 4,
+          "text": "Don't forget to do it everyday."
+        }
+      ],
+      "correct": [
+        2
+      ],
+      "explanation": "Forget to do означает не забыть выполнить действие; every day пишется раздельно."
+    },
+    {
+      "key": "q062",
+      "type": "single",
+      "text": "Выберите полностью исправленный вариант на стандартном английском, сохранив исходный смысл.\n\n«I just want to check which problems may have motorbike.»\n\nВы хотите проверить возможные проблемы конкретного мотоцикла.",
+      "options": [
+        {
+          "number": 1,
+          "text": "I just want to check what problems the motorbike might has."
+        },
+        {
+          "number": 2,
+          "text": "I just want to check what problems might the motorbike have."
+        },
+        {
+          "number": 3,
+          "text": "I just want to check what problems the motorbike might have."
+        },
+        {
+          "number": 4,
+          "text": "I just want to check what problems motorbike might have."
+        }
+      ],
+      "correct": [
+        3
+      ],
+      "explanation": "В косвенном вопросе подлежащее предшествует might. После might используется have. Motorbike требует определителя."
+    }
+  ]
+}
