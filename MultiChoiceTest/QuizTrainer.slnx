@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/QuizTrainer.Api/QuizTrainer.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/QuizTrainer.Tests/QuizTrainer.Tests.csproj" />
+  </Folder>
+</Solution>

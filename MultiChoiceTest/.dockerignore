@@ -1,0 +1,11 @@
+**/bin
+**/obj
+web/node_modules
+web/dist
+web/dev-dist
+backups
+.env
+.git
+.idea
+.vs
+tests
