@@ -1,0 +1,257 @@
+# SmmPublisher (PipelineService module).
+# The free Resolve runs only Lua scripts from the menu, and its Lua has no file I/O, processes, HTTP or UI.
+# "SmmPublisher.lua" writes PUBLISH_REQ into Resolve's log (printerr); this module shows the publish form
+# (smm_publisher.py form, own process) and answers with marker WAVs in the queue carrying the render folder and file
+# name. Lua renders (9:16 timeline), then logs PUBLISH_DONE <video> (or PUBLISH_FAIL <error>); the module normalizes
+# the loudness to Pipeline.LoudnessTarget (-14 LUFS), grabs the first frame as the thumbnail and starts the uploader
+# (smm_publisher.py upload, progress window), which writes YouTubeVideoId / link / channel / date into the episode's
+# Publish.json (and the Published step into Status.json).
+# In a pipeline episode: title, description, tags come from SourceOrEpisodeSettings for the language of the active
+# timeline; the YouTube channel from ChannelSettings (Channel_<name>\_Settings\Publish\<Lang>.json).
+# Before the render: the free Resolve can't render VP9 / AV1 sources ("Error decoding full resolution media"), so the
+# episode's Cutlist fragments whose source is not H.264 are exported into NEW files Fragments\<ClipId>.mp4 (H.264);
+# the answer lists them and Lua swaps the video of those clips on SourceFragments before rendering.
+# Source files are never changed.
+import json, os, re, subprocess, sys, threading, traceback
+
+import pipeline_core as core
+
+PREFIXES = ["PUBLISH"]
+TITLE = "SmmPublisher"
+PLUGIN = "SmmPublisher"
+HERE = os.path.dirname(os.path.abspath(__file__))
+PUBLISHER = os.path.join(HERE, "smm_publisher.py")
+APP_DIR = core.Paths.plugin_dir(PLUGIN)
+PENDING = os.path.join(APP_DIR, "pending")
+MAX_THUMB_BYTES = 2 * 1024 * 1024
+DETACHED = (0x00000008 | 0x00000200) if core.IS_WIN else 0  # DETACHED_PROCESS | NEW_PROCESS_GROUP
+SVC = {"svc": None}
+
+
+def message(text, error=True):
+    svc = SVC["svc"]
+    if svc:
+        svc.later(svc.show_message, TITLE, text, error)
+
+
+def safe_name(name):
+    return re.sub(r'[\\/:*?"<>|]+', "_", name).strip(" .") or "video"
+
+
+def load_config():
+    return core.read_json(os.path.join(APP_DIR, "config.json"))
+
+
+def pythonw():
+    exe = os.path.join(os.path.dirname(sys.executable), "pythonw.exe" if core.IS_WIN else "python3")
+    return exe if os.path.isfile(exe) else sys.executable
+
+
+def pipeline_state(ctx, cover_title):
+    """Form prefill for an episode: texts of the timeline's language, its YouTube channel, publish status."""
+    if ctx.get("kind") not in ("Source", "Episode") or not ctx.get("channel"):  # a common source has no channel
+        return {}
+    cfg, lang = core.settings(ctx), ctx["lang"]
+    st = core.read_publish(ctx, lang)  # <episode folder>\Publish.json
+    return {"pipeline": {
+        "lang": lang, "language": core.LANG_CODES.get(lang, ""),
+        "title": cfg.get("Title" + lang) or cover_title, "description": cfg.get("Description" + lang, ""),
+        "tags": cfg.get("Tags" + lang, ""), "channel_store": core.publish_token_file(ctx["channel"], lang),
+        "published_url": st.get("YouTubeUrl", ""), "project": ctx["project"], "timeline": ctx["timeline"],
+        # cover of the published video: thumbnail_set False -> the form offers "set the cover only"
+        "published_video_id": st.get("YouTubeVideoId", ""), "thumbnail_set": st.get("ThumbnailSet", False),
+        "published_channel_id": st.get("YouTubeChannelId", ""), "published_channel_title": st.get("YouTubeChannelTitle", ""),
+        "published_at": st.get("PublishedAt", ""),
+        "cover_file": os.path.join(core.episode_subdir(ctx, "Renders") or "", safe_name(ctx["timeline"]) + "_cover.jpg"),
+        "languages": cfg.get("PublishSettings", {}).get("Languages", []),
+    }}
+
+
+def video_codec(path):
+    probe = core.find_ffmpeg("ffprobe")
+    if not probe or not os.path.isfile(path):
+        return ""
+    r = core.run_hidden([probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                         "-of", "csv=p=0", path], capture_output=True, text=True, encoding="utf-8")
+    return (r.stdout or "").strip()
+
+
+def export_fragment(folder, clip):
+    """Cutlist clip -> new file Fragments/<ClipId>.mp4 in H.264 (NVENC, else libx264); the source is only read."""
+    src = core.to_abs(clip["SourceFile"])
+    start, end = float(clip["Start"]), float(clip["End"])
+    rel = "Fragments/%s.mp4" % clip["ClipId"]
+    out = os.path.join(folder, *rel.split("/"))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tmp = out + ".part.mp4"
+    ffmpeg, err = core.find_ffmpeg(), ""
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found (winget install Gyan.FFmpeg)")
+    for venc in (["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "18", "-b:v", "0"],
+                 ["-c:v", "libx264", "-preset", "fast", "-crf", "17"]):
+        r = core.run_hidden([ffmpeg, "-y", "-v", "error", "-ss", "%.3f" % start, "-i", src, "-t", "%.3f" % (end - start),
+                             "-map", "0:v:0", "-map", "0:a?", *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k",
+                             "-movflags", "+faststart", tmp], capture_output=True, text=True, encoding="utf-8",
+                            errors="replace")
+        err = (r.stderr or "")[-300:]
+        if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, out)  # the plugin's own new file, never the source
+            core.update_clip(folder, clip["ClipId"], ExportedFile=rel)
+            core.log("SmmPublisher exported %s -> %s" % (clip["ClipId"], out))
+            return out
+    raise RuntimeError("%s: ffmpeg failed: %s" % (clip["ClipId"], err))
+
+
+def renderable_fragments(ctx):
+    """Cutlist clips whose source is not H.264 -> [(ClipId, exported H.264 file, start, end, source)], exporting the
+    missing ones. These clips are swapped on SourceFragments by the Lua script before the render."""
+    if ctx.get("kind") != "Episode":
+        return []
+    folder, rows, codecs = ctx["folder"], [], {}
+    for clip in core.load_cutlist(folder):
+        src = core.to_abs(clip["SourceFile"])
+        if src not in codecs:
+            codecs[src] = video_codec(src)
+        if codecs[src] in ("", "h264"):
+            continue
+        out = os.path.join(folder, *clip["ExportedFile"].split("/")) if clip.get("ExportedFile") else ""
+        if not (out and os.path.isfile(out) and os.path.getsize(out) > 0):
+            out = export_fragment(folder, clip)
+        rows.append((clip["ClipId"], out, clip["Start"], clip["End"], src))
+    return rows
+
+
+def handle_request(req_id, project, timeline, cover_title):
+    try:
+        ctx = core.context(project, timeline)
+        base = safe_name(timeline)
+        work = core.episode_subdir(ctx, "Renders") or os.path.join(
+            load_config().get("output_dir") or os.path.join(core.HOME, "Videos", "Projects"), safe_name(project))
+        os.makedirs(work, exist_ok=True)
+        form_in = os.path.join(work, base + ".form.json")
+        form_out = os.path.join(work, base + ".publish.json")
+        state = {"project": project, "timeline": timeline, "cover_title": cover_title}
+        state.update(pipeline_state(ctx, cover_title))
+        with open(form_in, "w", encoding="utf-8") as f:
+            json.dump(state, f, ensure_ascii=False)
+        if os.path.exists(form_out):
+            os.remove(form_out)
+        r = subprocess.run([pythonw(), PUBLISHER, "form", form_in, form_out],
+                           capture_output=True, text=True, creationflags=core.NO_WINDOW)
+        if r.returncode != 0:
+            core.log("form error\n" + (r.stderr or r.stdout))
+            message("SmmPublisher form error:\n" + (r.stderr or r.stdout)[-1500:])
+        if r.returncode != 0 or not os.path.isfile(form_out):
+            return core.answer(req_id)
+        target = os.path.join(work, base + ".mp4")
+        if os.path.exists(target):
+            os.remove(target)
+        os.makedirs(PENDING, exist_ok=True)
+        core.write_json(os.path.join(PENDING, req_id + ".json"),
+                        {"form_out": form_out, "job": os.path.join(work, base + ".job.json"),
+                         "project": project, "timeline": timeline})
+        try:
+            fragments = renderable_fragments(ctx)
+        except Exception as e:
+            core.log("export fragments " + traceback.format_exc())
+            message("Fragments with a non-H.264 source could not be exported, the render may fail:\n%s" % e)
+            fragments = []
+        values = {"d": work, "b": base}
+        if fragments:
+            values["k"] = core.records(fragments)
+        core.answer(req_id, values)
+    except Exception:
+        core.log("request " + traceback.format_exc())
+        core.answer(req_id)
+        message("Publish error - see " + core.LOG)
+
+
+def extract_thumbnail(video, ffmpeg):
+    """First frame of the rendered video as JPEG under YouTube's 2 MB limit."""
+    if not ffmpeg:
+        return None
+    thumb = os.path.splitext(video)[0] + "_cover.jpg"
+    for q in (2, 5, 9):
+        core.run_hidden([ffmpeg, "-y", "-v", "error", "-i", video, "-frames:v", "1", "-vf", "scale=1280:-2",
+                         "-q:v", str(q), thumb])
+        if os.path.isfile(thumb) and os.path.getsize(thumb) <= MAX_THUMB_BYTES:
+            return thumb
+    return None
+
+
+def has_video_stream(video, ffmpeg):
+    probe = core.find_ffmpeg("ffprobe")
+    if not probe:
+        return True  # can't check
+    r = core.run_hidden([probe, "-v", "error", "-select_streams", "v", "-show_entries", "stream=codec_type",
+                         "-of", "csv=p=0", video], capture_output=True, text=True)
+    return "video" in r.stdout
+
+
+def normalize_loudness(video, ffmpeg, target):
+    """Two-pass EBU R128 loudnorm of the audio to `target` LUFS (true peak -1 dB); the picture is copied."""
+    r = core.run_hidden([ffmpeg, "-hide_banner", "-i", video, "-vn", "-af",
+                         f"loudnorm=I={target}:TP=-1.0:LRA=11:print_format=json", "-f", "null", "-"],
+                        capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr or "")
+    if not m:
+        raise RuntimeError("loudnorm analysis failed: " + (r.stderr or "")[-300:])
+    st = json.loads(m.group(0))
+    out = os.path.splitext(video)[0] + "_norm.mp4"
+    af = (f"loudnorm=I={target}:TP=-1.0:LRA=11:measured_I={st['input_i']}:measured_TP={st['input_tp']}:"
+          f"measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}:offset={st['target_offset']}:linear=true")
+    # Only picture + sound: Resolve's render also carries a timecode data stream the mp4 muxer can't rewrite.
+    r = core.run_hidden([ffmpeg, "-y", "-v", "error", "-i", video, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                         "-af", af, "-c:a", "aac", "-b:a", "320k", "-ar", "48000", "-movflags", "+faststart", out],
+                        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0 or not os.path.isfile(out) or os.path.getsize(out) == 0:
+        if os.path.isfile(out):
+            os.remove(out)  # the plugin's own half-written file
+        raise RuntimeError("loudnorm failed: " + (r.stderr or "")[-300:])
+    os.replace(out, video)
+    return float(st["input_i"])
+
+
+def handle_done(req_id, video):
+    try:
+        pending = os.path.join(PENDING, req_id + ".json")
+        p = core.read_json(pending)
+        os.remove(pending)
+        job = core.read_json(p["form_out"])
+        ctx = core.context(p.get("project", ""), p.get("timeline", ""))
+        ffmpeg = core.find_ffmpeg()
+        if ffmpeg and not has_video_stream(video, ffmpeg):
+            core.log("no video stream in " + video)
+            return message("The render has no picture (audio only), nothing was uploaded.\n\n"
+                           "Check Deliver > Video > Export Video in Resolve and run SmmPublisher again.\n" + video)
+        if ffmpeg:
+            target = float(core.pipeline(ctx).get("LoudnessTarget") or -14)
+            try:
+                job["loudness_before"] = normalize_loudness(video, ffmpeg, target)
+                job["loudness_target"] = target
+            except Exception as e:
+                core.log("loudnorm " + str(e))
+                message(f"Loudness was not normalized to {target:g} LUFS ({e}). The video is uploaded as rendered.")
+        core.mark_step(ctx, "Rendered")
+        job["video"] = video
+        job["thumbnail"] = extract_thumbnail(video, ffmpeg)
+        if not job["thumbnail"]:
+            core.log("no thumbnail (ffmpeg not found?) for " + video)
+        core.write_json(p["job"], job)
+        subprocess.Popen([pythonw(), PUBLISHER, "upload", p["job"]], creationflags=DETACHED, close_fds=True)
+    except Exception:
+        core.log("done " + traceback.format_exc())
+        message("Publish error - see " + core.LOG)
+
+
+def handle(svc, kind, parts):
+    # PUBLISH_REQ id project timeline cover_title | PUBLISH_DONE id video | PUBLISH_FAIL id error
+    SVC["svc"] = svc
+    if kind == "PUBLISH_REQ" and len(parts) >= 4:
+        args = (parts[1], parts[2] or "Untitled Project", parts[3] or "Timeline", parts[4] if len(parts) > 4 else "")
+        threading.Thread(target=handle_request, args=args, daemon=True).start()
+    elif kind == "PUBLISH_DONE" and len(parts) >= 3:
+        threading.Thread(target=handle_done, args=(parts[1], parts[2]), daemon=True).start()
+    elif kind == "PUBLISH_FAIL" and len(parts) >= 2:
+        core.log("render failed: " + " ".join(parts[2:]))
+        message("Render failed:\n" + " ".join(parts[2:]))
