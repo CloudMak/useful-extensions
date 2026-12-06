@@ -34,6 +34,8 @@ faster-whisper gets numpy audio (its PyAV decoder breaks with the installed av).
 ## Not yet verified in real Resolve
 ExportProject/ImportProject(path, name) round trip, LoadProject from a script, AppendToTimeline with
 startFrame/endFrame from a source in seconds, Text+ labels longer than the standard title length (made of pieces).
+VideoLocalizer: Timeline:DuplicateTimeline + emptying it, MediaPool:DeleteTimelines, copying a Text+ by its inputs
+(GetInputList / SetInput), TimelineItem:GetClipEnabled for muted audio clips.
 
 ## User preferences
 Keep answers short, one solution. Tool waits/timeouts max 5 s (except ffmpeg renders).

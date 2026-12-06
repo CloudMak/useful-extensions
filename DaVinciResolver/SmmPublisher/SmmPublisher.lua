@@ -139,6 +139,19 @@ local function swap_fragments(proj, tl, text)
   end
 end
 
+-- "1" when the timeline has a cover: a clip on the video track "Cover" (made by YoutubeCover) on its first frame.
+local function has_cover(tl)
+  local start = tl:GetStartFrame()
+  for i = 1, tl:GetTrackCount("video") do
+    if tl:GetTrackName("video", i) == "Cover" then
+      for _, item in ipairs(tl:GetItemListInTrack("video", i) or {}) do
+        if item:GetStart() <= start and item:GetEnd() > start then return "1" end
+      end
+    end
+  end
+  return "0"
+end
+
 -- Title saved by the Cover plugin (marker), else the text of a Text+ on the first frame.
 local function cover_title(tl)
   local ms, frames = tl:GetMarkers() or {}, {}
@@ -232,7 +245,8 @@ local function main()
   local tl = proj and proj:GetCurrentTimeline()
   if not tl then return say("Open a timeline first.") end
   local id = os.date("%Y%m%d%H%M%S") .. string.sub(bmd.createuuid(), 1, 6)
-  printerr("PUBLISH_REQ\t" .. id .. "\t" .. clean(proj:GetName()) .. "\t" .. clean(tl:GetName()) .. "\t" .. cover_title(tl))
+  printerr("PUBLISH_REQ\t" .. id .. "\t" .. clean(proj:GetName()) .. "\t" .. clean(tl:GetName()) .. "\t" .. cover_title(tl)
+    .. "\t" .. has_cover(tl))
   local res = wait_answer(resolve:GetMediaStorage(), id)
   if not res then return end
   local dir, base = payload(res, "d"), payload(res, "b")

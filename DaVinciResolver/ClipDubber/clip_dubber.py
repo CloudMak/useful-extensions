@@ -89,6 +89,7 @@ def parse_json(text):
 def translate_phrases(ctx, phrases, src, dst, cfg):
     cps = (cfg.get("chars_per_second") or {}).get(dst, 14)
     system = cfg["translate_prompt"].format(src=LANG_NAMES.get(src, src), dst=LANG_NAMES.get(dst, dst), cps=cps)
+    system += core.translation_note(ctx, dst)
     items = [{"n": i + 1, "seconds": round(p["end"] - p["start"], 1), "text": p["text"]} for i, p in enumerate(phrases)]
     user = json.dumps({"context": " ".join(p["text"] for p in phrases), "phrases": items}, ensure_ascii=False)
     for attempt in range(2):
@@ -224,6 +225,9 @@ def transcript_for(ctx, clip, progress):
     owner = next((c["ClipId"] for c in core.load_cutlist(folder)
                   if c.get("Reconstruction") and os.path.basename(c["Reconstruction"]) == name), None)
     key = (owner + "_R") if owner else "R_" + core.slugify(os.path.splitext(name)[0], 24)
+    # The same AI video can lie on the timeline several times as different cuts: the key carries the range, so
+    # every cut gets its own transcript and dub (they used to overwrite each other).
+    key += "_%.2f-%.2f" % (clip["in"], clip["out"])
     path = os.path.join(folder, "Transcripts", key + ".json")
     tr = core.read_json(path)
     if tr and abs(float(tr.get("Start", -1)) - clip["in"]) < 0.05 and abs(float(tr.get("End", -1)) - clip["out"]) < 0.05:

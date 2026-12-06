@@ -47,6 +47,51 @@ def pythonw():
     return exe if os.path.isfile(exe) else sys.executable
 
 
+REF_WORDS = {"Ru": ("Источник", "курс", "файл"), "En": ("Source", "course", "file"), "Vn": ("Nguồn", "khóa học", "tệp")}
+
+
+def mmss(sec):
+    sec = int(float(sec or 0))
+    return "%d:%02d:%02d" % (sec // 3600, sec // 60 % 60, sec % 60) if sec >= 3600 else "%d:%02d" % (sec // 60, sec % 60)
+
+
+def course_name(src, lang):
+    """Name of the course a non-YouTube source file belongs to: CourseName / Title<Lang> of its source folder,
+    else the folder name (S001_some_course -> 'some course')."""
+    folder = os.path.dirname(src)
+    cfg = core.read_json(core.item_file(folder))
+    name = cfg.get("CourseName") or cfg.get("Title" + lang) or cfg.get("TitleRu")
+    if not name:
+        name = re.sub(r"^C?S\d{3}_", "", os.path.basename(folder)).replace("_", " ")
+    return name.strip()
+
+
+def source_references(ctx, lang):
+    """Timestamped source reference of every Cutlist fragment, in the timeline's language:
+    YouTube source -> 'Источник: <author> — https://youtu.be/<id>?t=<start> (m:ss–m:ss)';
+    other files -> 'Источник: курс «<course>», файл «<file>», m:ss–m:ss'."""
+    if ctx.get("kind") != "Episode":
+        return []
+    word, course_w, file_w = REF_WORDS.get(lang, REF_WORDS["En"])
+    refs = []
+    for c in core.load_cutlist(ctx["folder"]):
+        span = "%s–%s" % (mmss(c.get("Start")), mmss(c.get("End")))
+        m = re.search(r"(?:v=|youtu\.be/|/shorts/|/embed/|/live/)([A-Za-z0-9_-]{11})", c.get("YoutubeUrl") or "")
+        if m:
+            who = (c.get("YoutubeAuthor") or "").strip()
+            line = "%s: %s%shttps://youtu.be/%s?t=%d (%s)" % (word, who, " — " if who else "", m.group(1),
+                                                           int(float(c.get("Start") or 0)), span)
+        else:
+            src = core.to_abs(c.get("SourceFile") or "")
+            if not src:
+                continue
+            line = "%s: %s «%s», %s «%s», %s" % (word, course_w, course_name(src, lang), file_w,
+                                                os.path.splitext(os.path.basename(src))[0], span)
+        if line not in refs:
+            refs.append(line)
+    return refs
+
+
 def pipeline_state(ctx, cover_title):
     """Form prefill for an episode: texts of the timeline's language, its YouTube channel, publish status."""
     if ctx.get("kind") not in ("Source", "Episode") or not ctx.get("channel"):  # a common source has no channel
@@ -64,6 +109,7 @@ def pipeline_state(ctx, cover_title):
         "published_at": st.get("PublishedAt", ""),
         "cover_file": os.path.join(core.episode_subdir(ctx, "Renders") or "", safe_name(ctx["timeline"]) + "_cover.jpg"),
         "languages": cfg.get("PublishSettings", {}).get("Languages", []),
+        "source_refs": source_references(ctx, lang),  # the form adds them to the description when ticked
     }}
 
 
@@ -121,7 +167,8 @@ def renderable_fragments(ctx):
     return rows
 
 
-def handle_request(req_id, project, timeline, cover_title):
+def handle_request(req_id, project, timeline, cover_title, has_cover=None):
+    """has_cover: True / False from the Lua script (clip on the Cover track at the first frame), None = unknown."""
     try:
         ctx = core.context(project, timeline)
         base = safe_name(timeline)
@@ -130,7 +177,7 @@ def handle_request(req_id, project, timeline, cover_title):
         os.makedirs(work, exist_ok=True)
         form_in = os.path.join(work, base + ".form.json")
         form_out = os.path.join(work, base + ".publish.json")
-        state = {"project": project, "timeline": timeline, "cover_title": cover_title}
+        state = {"project": project, "timeline": timeline, "cover_title": cover_title, "has_cover": has_cover}
         state.update(pipeline_state(ctx, cover_title))
         with open(form_in, "w", encoding="utf-8") as f:
             json.dump(state, f, ensure_ascii=False)
@@ -245,10 +292,11 @@ def handle_done(req_id, video):
 
 
 def handle(svc, kind, parts):
-    # PUBLISH_REQ id project timeline cover_title | PUBLISH_DONE id video | PUBLISH_FAIL id error
+    # PUBLISH_REQ id project timeline cover_title has_cover(1|0) | PUBLISH_DONE id video | PUBLISH_FAIL id error
     SVC["svc"] = svc
     if kind == "PUBLISH_REQ" and len(parts) >= 4:
-        args = (parts[1], parts[2] or "Untitled Project", parts[3] or "Timeline", parts[4] if len(parts) > 4 else "")
+        args = (parts[1], parts[2] or "Untitled Project", parts[3] or "Timeline", parts[4] if len(parts) > 4 else "",
+                parts[5].strip() != "0" if len(parts) > 5 else None)
         threading.Thread(target=handle_request, args=args, daemon=True).start()
     elif kind == "PUBLISH_DONE" and len(parts) >= 3:
         threading.Thread(target=handle_done, args=(parts[1], parts[2]), daemon=True).start()

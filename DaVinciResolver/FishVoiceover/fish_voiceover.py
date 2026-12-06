@@ -16,7 +16,12 @@ PLUGIN = "FishVoiceover"
 MODELS = ["drama-3", "s2.1-pro", "s2-pro", "s2.1-pro-free", "s1"]
 DEFAULTS = {
     "api_key": "",
-    "voices": {"Мака": "ffc82ee807894516b5916f631578628f"},
+    "voices": {"Мака": "ffc82ee807894516b5916f631578628f",
+               "Minh": "db821a01fdcb4c1ab91d5f716a24bb9b",       # Vietnamese, male
+               "Thu Hà": "f39f37c50b7b43959d01e5ec9747affe",     # Vietnamese, female
+               # (SG) = Southern (Saigon) Vietnamese accent
+               "Giọng Nam Doanh Nghiệp (SG)": "ae0cc37721c14125bdfe0b339904d292",   # male, middle-aged
+               "Giọng Trẻ Sài Gòn (SG)": "685eac82eac648cf958c8ba0b07a1493"},       # young, lively
     "voice": "Мака",
     "volume": 3,
     "speed": 1.0,

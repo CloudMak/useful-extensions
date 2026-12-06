@@ -17,6 +17,7 @@ Cutlist, Plugins, Template structure). All of them run through one background se
 | YoutubeCover | `YoutubeCover/` | cover title from SourceOrEpisodeSettings (saved back when edited) on `Cover` |
 | SmmPublisher | `SmmPublisher/` | texts + channel of the timeline's language, render, -14 LUFS, YouTube upload, Status.json |
 | ClipDubber | `ClipDubber/` | translated dub of a fragment fitted to its length (phrases from transcript words, OpenAI, Fish, atempo) on `SourceFragmentsTranslation`; `dub_clip()` for VideoLocalizer |
+| VideoLocalizer | `VideoLocalizer/` | Workflow Translate: `Timeline_<Lang>` from the main timeline - translated meta, narrator voice-over (later clips shift), ClipDubber dubs, original speech -15 dB, labels, translated text slides, cover, subtitles from the translated text |
 
 ## Install (Windows)
 

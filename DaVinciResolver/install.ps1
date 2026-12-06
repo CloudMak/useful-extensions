@@ -28,7 +28,8 @@ Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
 # ---------------------------------------------------------------- files
 Copy-Item (Join-Path $src "Pipeline\*") $serviceDir -Force -Exclude "__pycache__"
 $pluginNames = "CreateNewChannel", "CreateNewSource", "CreateNewEpisode", "YoutubeVideoDownloader", "FishVoiceover",
-               "AiVideoReconstructor", "AutoSubtitles", "YoutubeCover", "SmmPublisher", "VideoFiller", "TextFiller", "ProjectMigration", "ClipDubber"
+               "AiVideoReconstructor", "AutoSubtitles", "YoutubeCover", "SmmPublisher", "VideoFiller", "TextFiller", "ProjectMigration", "ClipDubber",
+               "VideoLocalizer"
 foreach ($p in $pluginNames) {
     $dest = Join-Path $plugins $p
     New-Item -ItemType Directory -Force $dest | Out-Null
@@ -142,4 +143,4 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $logon, $rep
 Start-Sleep -Milliseconds 500
 schtasks /run /tn $taskName | Out-Null
 "Installed. Service: $pyw $service (task '$taskName'). Log: $(Join-Path $app 'Logs\service.log')"
-"Workspace > Scripts > ProductionPipeline: CreateNewChannel, CreateNewSource, CreateNewEpisode, YoutubeVideoDownloader, FishVoiceover, VideoFiller, TextFiller, AiVideoReconstructor, AutoSubtitles, AutoSubtitlesStyle, YoutubeCover, SmmPublisher"
+"Workspace > Scripts > ProductionPipeline: CreateNewChannel, CreateNewSource, CreateNewEpisode, YoutubeVideoDownloader, FishVoiceover, VideoFiller, TextFiller, AiVideoReconstructor, AutoSubtitles, AutoSubtitlesStyle, YoutubeCover, SmmPublisher, ClipDubber, VideoLocalizer"

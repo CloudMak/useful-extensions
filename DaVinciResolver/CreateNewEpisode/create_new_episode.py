@@ -11,6 +11,8 @@
 # the Resolve project from Template.drp, lays the clips on SourceFragments from the Cutlist (ClipId in a clip marker)
 # and puts a FragmentDisclamer label on Labels over every clip, then reports CNEP_DONE. After that the transcripts
 # (Transcripts\<ClipId>.json) are made in the background.
+# Optimize for YouTube (each language tab): OpenAI turns the typed idea / title into 5 YouTube Shorts titles in that
+# language (main idea first, 40-60 characters, hook without clickbait lies); the chosen one replaces the title.
 import os, threading
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -100,11 +102,14 @@ class EpisodeWindow(tk.Toplevel):
             title, tags = tk.StringVar(), tk.StringVar()
             ttk.Label(tab, text="Title").grid(row=0, column=0, sticky="w", pady=2)
             ttk.Entry(tab, textvariable=title, width=70).grid(row=0, column=1, sticky="ew", pady=2)
+            yt_btn = ttk.Button(tab, text="Optimize for YouTube")
+            yt_btn.grid(row=0, column=2, padx=(6, 0), pady=2)
+            yt_btn.config(command=lambda l=lang, b=yt_btn: self.optimize_title(l, b))
             ttk.Label(tab, text="Description").grid(row=1, column=0, sticky="nw", pady=2)
             desc = tk.Text(tab, width=70, height=7, wrap="word", undo=True)
-            desc.grid(row=1, column=1, sticky="nsew", pady=2)
+            desc.grid(row=1, column=1, columnspan=2, sticky="nsew", pady=2)
             ttk.Label(tab, text="Tags").grid(row=2, column=0, sticky="w", pady=2)
-            ttk.Entry(tab, textvariable=tags, width=70).grid(row=2, column=1, sticky="ew", pady=2)
+            ttk.Entry(tab, textvariable=tags, width=70).grid(row=2, column=1, columnspan=2, sticky="ew", pady=2)
             self.fields[lang] = (title, desc, tags)
 
         ttk.Label(frm, text="FragmentDisclamer\n(this episode)").grid(row=5, column=0, sticky="nw", pady=4)
@@ -117,6 +122,55 @@ class EpisodeWindow(tk.Toplevel):
         self.bind("<Escape>", lambda e: self.cancel())
         self.channel_changed()
         core.bring_to_front(self)
+
+    def title_context(self, lang):
+        """What OpenAI gets besides the idea: description, titles of the original videos, other languages' titles."""
+        lines = []
+        desc = self.fields[lang][1].get("1.0", "end-1c").strip()
+        if desc:
+            lines.append("Description: " + desc[:1500])
+        originals = []
+        for path, _, _ in self.clips:
+            info = core.read_json(core.downloads_file(os.path.dirname(path))).get(os.path.basename(path), {})
+            if info.get("Title") and info["Title"] not in originals:
+                originals.append(info["Title"])
+        if originals:
+            lines.append("Titles of the original videos the fragments are cut from: " + " | ".join(originals))
+        others = [f"{l}: {t.get()}" for l, (t, _, _) in self.fields.items() if l != lang and t.get().strip()]
+        if others:
+            lines.append("Titles in other languages: " + " | ".join(others))
+        lines.append("Episode slug: " + self.slug.get())
+        return "\n".join(lines)
+
+    def optimize_title(self, lang, button):
+        """Optimize for YouTube: 5 variants of the title in this language, the chosen one goes into the field."""
+        title_var = self.fields[lang][0]
+        idea = title_var.get().strip() or self.slug.get().strip()
+        if not idea:
+            return messagebox.showwarning(TITLE, "Type the main idea of the video in the Title first.", parent=self)
+        button.state(["disabled"])
+        res = {}
+        ctx = {"kind": "Source", "channel": self.channel, "folder": self.src["folder"]}
+        context_text = self.title_context(lang)
+
+        def work():
+            try:
+                res["titles"] = core.youtube_titles(ctx, lang, idea, context_text)
+            except Exception as e:
+                res["error"] = str(e)
+
+        def wait():
+            if not res:
+                return self.after(300, wait)
+            button.state(["!disabled"])
+            if "error" in res or not res.get("titles"):
+                return messagebox.showerror(TITLE, res.get("error") or "OpenAI returned no titles.", parent=self)
+            chosen = core.choose_from(self, f"YouTube title ({lang})", res["titles"])
+            if chosen:
+                title_var.set(chosen)
+
+        threading.Thread(target=work, daemon=True).start()
+        wait()
 
     def channel_changed(self):
         """Channel known/picked: number, inherited texts and FragmentDisclamer come from that channel."""

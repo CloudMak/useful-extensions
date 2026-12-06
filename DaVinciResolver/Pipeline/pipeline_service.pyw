@@ -27,6 +27,7 @@ PLUGIN_MODULES = {
     "TextFiller": "text_filler",
     "ProjectMigration": "project_migration",
     "ClipDubber": "clip_dubber",
+    "VideoLocalizer": "video_localizer",
 }
 
 

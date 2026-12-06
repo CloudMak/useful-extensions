@@ -98,8 +98,13 @@ PIPELINE_DEFAULTS = {
         "Video": ["TextFillers", "VideoFillers", "Source", "SourceFragments", "ReconstructedFragments", "Labels", "Cover", "Subtitles"],
         "Audio": ["Source", "SourceFragments", "ReconstructedFragments", "SourceFragmentsTranslation", "NarratorVoice", "BgSound"],
     },
-    "VoicePerLanguage": {"Ru": "Мака", "En": "", "Vn": ""},
+    "VoicePerLanguage": {"Ru": "Мака", "En": "", "Vn": "Giọng Nam Doanh Nghiệp (SG)"},
     "LoudnessTarget": -14,
+    # Extra requirement appended to every translation prompt into that language (ClipDubber, VideoLocalizer).
+    "TranslationNotes": {
+        "Vn": "Use the Southern Vietnamese dialect (Saigon speech): Southern vocabulary, pronouns and sentence-final "
+              "particles, not the Northern (Hanoi) standard.",
+    },
 }
 
 # Content settings that live at the top level of every settings file (Channel / SourceOrEpisode override them).
@@ -361,6 +366,16 @@ def context(resolve_project, timeline=""):
         ctx.update(kind=entry.get("Kind"), channel=entry.get("Channel"), folder=to_abs(entry.get("Folder", "")))
     ctx["lang"] = timeline_language(timeline, ctx)
     return ctx
+
+
+def translation_note(ctx, lang):
+    """Requirement for translations into lang ("Vn" or "vi") from Pipeline.TranslationNotes, "" if none."""
+    key = next((k for k, v in LANG_CODES.items() if lang in (k, v)), lang)
+    try:
+        note = (pipeline(ctx).get("TranslationNotes") or {}).get(key) or ""
+    except Exception:
+        note = ""
+    return (" Requirement for %s: %s" % (key, note)) if note else ""
 
 
 def timeline_language(timeline, ctx=None):
@@ -737,6 +752,71 @@ def improve_slug(ctx, text):
                            "short, clear slug of 2-5 English words in lower case joined by underscores. "
                            "Answer with the slug only.", text, "ImproveSlug")
     return slugify(out) or slugify(text)
+
+
+LANG_NAMES = {"Ru": "Russian", "En": "English", "Vn": "Vietnamese"}
+
+YOUTUBE_TITLE_PROMPT = (
+    "You write titles for YouTube Shorts (vertical videos under 60 s). From the author's idea and the context, write "
+    "5 different title variants in {language} that state the main idea of the video as strongly as possible for "
+    "YouTube.\nRules:\n"
+    "- the main idea / the key word goes first; the viewer understands the topic from the first 3-4 words;\n"
+    "- 40-60 characters, never more than 70; one sentence, no quotes around it;\n"
+    "- concrete and emotional: a hook, a question or a contrast that makes people want the answer, but true to the "
+    "content - no lies and no promises the video does not keep;\n"
+    "- words people search for on this topic, natural spoken {language}, no transliteration;\n"
+    "- no hashtags, no emoji, no ALL CAPS words, no '#shorts';\n"
+    "- sentence case.\n"
+    "Answer with JSON only: {{\"titles\": [\"...\", \"...\", \"...\", \"...\", \"...\"]}}, the best variant first.")
+
+
+def youtube_titles(ctx, lang, idea, context_text=""):
+    """5 YouTube-optimized title variants (best first) for the language Ru / En / Vn."""
+    language = LANG_NAMES.get(lang, "Russian")
+    user = "Author's idea / current title:\n" + (idea or "-") + ("\n\nContext:\n" + context_text if context_text else "")
+    out = openai_text(ctx, YOUTUBE_TITLE_PROMPT.format(language=language), user, "YoutubeTitle")
+    m = re.search(r"\{.*\}", out, re.S)
+    try:
+        titles = json.loads(m.group(0))["titles"] if m else []
+    except (ValueError, KeyError, TypeError):
+        titles = []
+    if not titles:  # plain lines as a fallback
+        titles = [l.strip(" -•\"'0123456789.") for l in out.splitlines() if l.strip()]
+    return [t.strip().strip('"«»') for t in titles if t and t.strip()][:5]
+
+
+def choose_from(parent, title, options):
+    """Modal list of options; returns the chosen text or None. Double-click or OK picks."""
+    import tkinter as tk
+    from tkinter import ttk
+    top = tk.Toplevel(parent)
+    top.title(title)
+    top.transient(parent)
+    result = {}
+    lb = tk.Listbox(top, width=80, height=max(3, len(options)), font=("Segoe UI", 11), activestyle="dotbox")
+    for o in options:
+        lb.insert("end", "%s   (%d)" % (o, len(o)))
+    lb.selection_set(0)
+    lb.pack(fill="both", expand=True, padx=8, pady=8)
+
+    def pick(*_):
+        sel = lb.curselection()
+        if sel:
+            result["v"] = options[sel[0]]
+        top.destroy()
+
+    b = ttk.Frame(top)
+    b.pack(fill="x", padx=8, pady=(0, 8))
+    ttk.Button(b, text="Cancel", command=top.destroy).pack(side="right", padx=(6, 0))
+    ttk.Button(b, text="Use this title", command=pick).pack(side="right")
+    lb.bind("<Double-Button-1>", pick)
+    lb.bind("<Return>", pick)
+    top.bind("<Escape>", lambda e: top.destroy())
+    bring_to_front(top)
+    lb.focus_set()
+    top.grab_set()
+    parent.wait_window(top)
+    return result.get("v")
 
 
 # ---------------------------------------------------------------- tools

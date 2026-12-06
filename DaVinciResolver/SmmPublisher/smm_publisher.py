@@ -242,6 +242,25 @@ def list_channels():
     return sorted(out, key=lambda c: c.get("title", "").lower())
 
 
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+
+
+def forget_channel(path):
+    """Removes a channel sign-in: revokes its token at Google (best effort) and deletes the token file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = json.load(f).get("token") or {}
+        t = token.get("refresh_token") or token.get("access_token")
+        if t:
+            post_form(REVOKE_URL, {"token": t})
+    except Exception:
+        pass  # already invalid / offline: deleting the file is what matters
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def channel_label(c):
     return "%s  (%s)" % (c.get("title") or c["id"], c.get("handle") or c["id"])
 
@@ -1015,9 +1034,11 @@ def run_form(state_path, result_path):
         values.update(description=pipe.get("description", ""), tags=pipe.get("tags", ""),
                       language=pipe.get("language", ""), youtube=True, instagram=False)
     published = published_record(project, state.get("timeline", ""), pipe)  # the video already on YouTube, if any
+    source_refs = (pipe or {}).get("source_refs") or []  # timestamped source references of the Cutlist fragments
 
     root = tk.Tk()
     install_clipboard_support(root)
+    refs_var = tk.BooleanVar(value=bool(pcore.plugin_config("SmmPublisher", {}).get("add_source_refs", True)))
     root.title("SmmPublisher - " + project + (" (%s)" % pipe["lang"] if pipe else ""))
     frm = ttk.Frame(root, padding=12)
     frm.grid(sticky="nsew")
@@ -1113,10 +1134,24 @@ def run_form(state_path, result_path):
         threading.Thread(target=work, daemon=True).start()
         wait_result()
 
+    def remove_channel():
+        """Forgets the chosen channel: its sign-in is revoked at Google and its token file deleted."""
+        cid = channels.get(chan_var.get())
+        if not cid:
+            return
+        if not messagebox.askyesno("SmmPublisher", "Remove the channel '%s'?\n\nIts sign-in is revoked; to upload to it "
+                                   "again, add it with 'Add channel...'." % chan_var.get(), parent=root):
+            return
+        forget_channel(channel_path(cid))
+        chan_var.set("")
+        refresh_channels()
+
     add_btn = ttk.Button(chan_row, text="Add channel...", command=add_channel)
     add_btn.pack(side="left", padx=(6, 0))
+    remove_btn = ttk.Button(chan_row, text="Remove", command=remove_channel)
+    remove_btn.pack(side="left", padx=(6, 0))
     refresh_channels()
-    if pipe:  # the channel of this language from ChannelSettings; "Sign in..." (re)connects it
+    if pipe:  # the channel of this language from ChannelSettings; "Change channel..." / "Remove" manage it
         def pipe_channel_label():
             try:
                 with open(pipe["channel_store"], encoding="utf-8") as f:
@@ -1128,9 +1163,15 @@ def run_form(state_path, result_path):
             except (OSError, ValueError, KeyError):
                 channels.clear()
                 chan_box["values"] = []
-                chan_var.set("not signed in - click Sign in... (" + pipe["lang"] + ")")
+                chan_var.set("not signed in - click Change channel... (" + pipe["lang"] + ")")
+            remove_btn.state(["!disabled"] if channels else ["disabled"])
 
         def pipe_sign_in():
+            if channels and not messagebox.askyesno(
+                    "SmmPublisher", "Replace the %s channel '%s'?\n\nThe browser opens: choose the Google account and the "
+                    "channel to upload to. The current channel stays until the new sign-in succeeds."
+                    % (pipe["lang"], chan_var.get()), parent=root):
+                return
             add_btn.state(["disabled"])
             status.config(text="Sign in in the browser and choose the %s channel..." % pipe["lang"])
             res = {}
@@ -1148,8 +1189,17 @@ def run_form(state_path, result_path):
                 bring_to_front(root)
             wait_result()
 
+        def pipe_remove():
+            if not messagebox.askyesno(
+                    "SmmPublisher", "Remove the %s channel '%s' from this channel's settings?\n\nIts sign-in is revoked; "
+                    "connect the right one with 'Change channel...'." % (pipe["lang"], chan_var.get()), parent=root):
+                return
+            forget_channel(pipe["channel_store"])
+            pipe_channel_label()
+
         chan_box.state(["disabled"])
-        add_btn.config(text="Sign in...", command=pipe_sign_in)
+        add_btn.config(text="Change channel...", command=pipe_sign_in)
+        remove_btn.config(command=pipe_remove)
         pipe_channel_label()
 
     label(12, "Google OAuth file")
@@ -1327,13 +1377,18 @@ def run_form(state_path, result_path):
     def on_publish():
         fields = collect()
         try:
-            job = validate(fields)
+            job = add_source_refs(validate(fields))
             if job["youtube"] and not fields["channel"]:
                 raise ValueError("Choose a YouTube channel (Add channel... signs in to a new one).")
             if job["instagram"] and not fields["instagram_account"]:
                 raise ValueError("Choose an Instagram account (Add account... adds one).")
         except ValueError as e:
             messagebox.showerror("SmmPublisher", str(e), parent=root)
+            return
+        if state.get("has_cover") is False and not messagebox.askyesno(
+                "SmmPublisher", "The cover is not created: there is no clip on the 'Cover' track at the first frame "
+                "of this timeline (make it with YoutubeCover).\n\nWithout it the first frame of the video becomes "
+                "the YouTube cover.\n\nYes - publish without the cover\nNo - cancel", icon="warning", parent=root):
             return
         if pipe and pipe.get("published_url"):
             cover = pipe.get("cover_file") or ""
@@ -1413,12 +1468,32 @@ def run_form(state_path, result_path):
         except Exception:
             pcore.log_error("save texts")
 
+    def add_source_refs(job):
+        """Ticked 'Add timestamped source reference': the Cutlist fragments' sources (YouTube link with ?t= and the
+        visible time span, or course + file + time span) go to the end of the description. They are not saved into
+        the episode's texts, so they are never doubled."""
+        try:
+            cfg = pcore.plugin_config("SmmPublisher", {})
+            cfg["add_source_refs"] = bool(refs_var.get())
+            pcore.save_plugin_config("SmmPublisher", cfg)
+        except Exception:
+            pass
+        if not refs_var.get():
+            return job
+        new = [r for r in source_refs if r not in job["description"]]
+        if new:
+            job["description"] = (job["description"].rstrip() + "\n\n" if job["description"].strip() else "") + "\n".join(new)
+            if len(job["description"].encode("utf-8")) > 5000:
+                raise ValueError("Description with the source references is longer than 5000 bytes - "
+                                 "shorten it or untick 'Add timestamped source reference'.")
+        return job
+
     def on_update_info():
         """Only the metadata of the published video (title, description, tags, category, language, privacy...):
         no render, no upload."""
         fields = collect()
         try:
-            job = validate(fields)
+            job = add_source_refs(validate(fields))
         except ValueError as e:
             return messagebox.showerror("SmmPublisher", str(e), parent=root)
         update_btn.state(["disabled"])
@@ -1442,6 +1517,9 @@ def run_form(state_path, result_path):
     ttk.Button(buttons, text="Cancel", command=root.destroy).pack(side="right", padx=(6, 0))
     publish_btn = ttk.Button(buttons, text="Render & Publish", command=on_publish)
     publish_btn.pack(side="right")
+    if source_refs:  # episode with Cutlist fragments
+        ttk.Checkbutton(buttons, text="Add timestamped source reference (%d)" % len(source_refs),
+                        variable=refs_var).pack(side="left", padx=(0, 12))
     update_btn = ttk.Button(buttons, text="Update info only", command=on_update_info)
     if published:  # only for a timeline that is already on YouTube
         update_btn.pack(side="right", padx=(0, 6))
