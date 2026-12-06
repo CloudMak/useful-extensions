@@ -1,5 +1,10 @@
 # SmmPublisher — DaVinci Resolve → YouTube + Instagram Reels
 
+> **Pipeline:** installed by `../install.ps1` and run by PipelineService (see `../README.md`).
+> Files and settings: `Documents\DaVinci\Plugins\SmmPublisher\` (`BasePluginDefaultSettings.json`), queue:
+> `Documents\DaVinci\Queue`, log: `Documents\DaVinci\Logs\service.log`. Per-plugin install steps, tasks and
+> paths below are outdated where they differ.
+
 Workspace › Scripts › **SmmPublisher**: form (title prefilled from the cover) → renders the current timeline to MP4 → uploads to the chosen YouTube channel with all metadata → sets the first frame as the YouTube cover → adds to the playlist. Can also post the same video as an Instagram Reel. **Publish to** in the form turns YouTube and Instagram on or off.
 
 ## Install

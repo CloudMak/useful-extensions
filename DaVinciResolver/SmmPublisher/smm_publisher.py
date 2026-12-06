@@ -24,8 +24,14 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-# Plugin work folder (Documents, not AppData: AppData writes from packaged apps can be invisible to others).
-DATA_DIR = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), "Documents", "SmmPublisher")
+_HERE = os.path.dirname(os.path.abspath(__file__))
+for _p in (os.path.join(_HERE, "..", "..", "PipelineService"), os.path.join(_HERE, "..", "Pipeline")):
+    if os.path.isfile(os.path.join(_p, "pipeline_core.py")) and os.path.abspath(_p) not in sys.path:
+        sys.path.insert(0, os.path.abspath(_p))
+import pipeline_core as pcore  # noqa: E402
+
+# Plugin work folder: Documents\DaVinci\Plugins\SmmPublisher (client_secret.json, channels\ outside the pipeline).
+DATA_DIR = pcore.Paths.plugin_dir("SmmPublisher")
 CLIENT_FILE = os.path.join(DATA_DIR, "client_secret.json")
 OLD_CLIENT_FILE = os.path.join(os.environ.get("APPDATA") or "", "YouTubePublish", "client_secret.json")
 CHANNELS_DIR = os.path.join(DATA_DIR, "channels")  # <channel id>.json: title, handle, OAuth token
@@ -184,6 +190,7 @@ def load_profile(project):
 def save_profile(project, fields):
     os.makedirs(PROFILES_DIR, exist_ok=True)
     keep = {k: v for k, v in fields.items() if k != "schedule"}
+    keep["published"] = load_profile(project).get("published", {})  # where each timeline went (not a form field)
     with open(profile_path(project), "w", encoding="utf-8") as f:
         json.dump(keep, f, ensure_ascii=False, indent=2)
 
@@ -235,6 +242,25 @@ def list_channels():
     return sorted(out, key=lambda c: c.get("title", "").lower())
 
 
+REVOKE_URL = "https://oauth2.googleapis.com/revoke"
+
+
+def forget_channel(path):
+    """Removes a channel sign-in: revokes its token at Google (best effort) and deletes the token file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = json.load(f).get("token") or {}
+        t = token.get("refresh_token") or token.get("access_token")
+        if t:
+            post_form(REVOKE_URL, {"token": t})
+    except Exception:
+        pass  # already invalid / offline: deleting the file is what matters
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass
+
+
 def channel_label(c):
     return "%s  (%s)" % (c.get("title") or c["id"], c.get("handle") or c["id"])
 
@@ -242,7 +268,9 @@ def channel_label(c):
 class Auth:
     """OAuth token of one YouTube channel. At sign-in Google asks which channel (brand account) to use."""
 
-    def __init__(self, channel=None):
+    def __init__(self, channel=None, store=None):
+        """store = token file of one pipeline language (Channel_<name>\\_Settings\\Publish\\<Lang>.json)."""
+        self.store = store
         if not os.path.isfile(CLIENT_FILE):
             raise RuntimeError("Google OAuth file is not set.\n\nIn the SmmPublisher form click 'Choose file...' next to "
                                "'Google OAuth file' and pick the client_secret_....json downloaded from Google Cloud.")
@@ -251,10 +279,12 @@ class Auth:
         c = c.get("installed") or c.get("web") or c
         self.client_id, self.client_secret = c["client_id"], c.get("client_secret", "")
         self.channel, self.info, self.token = channel, {}, {}
-        if channel and os.path.isfile(channel_path(channel)):
-            with open(channel_path(channel), encoding="utf-8") as f:
+        path = store if store else (channel_path(channel) if channel else None)
+        if path and os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
                 self.info = json.load(f)
             self.token = self.info.pop("token", {})
+            self.channel = self.channel or self.info.get("id")
         self.lock = threading.Lock()
 
     def access_token(self):
@@ -294,8 +324,9 @@ class Auth:
     def _save(self):
         if not self.channel:
             return
-        os.makedirs(CHANNELS_DIR, exist_ok=True)
-        with open(channel_path(self.channel), "w", encoding="utf-8") as f:
+        path = self.store or channel_path(self.channel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
             json.dump(dict(self.info, token=self.token), f, ensure_ascii=False, indent=2)
 
     def _whoami(self):
@@ -721,6 +752,20 @@ class YouTube:
                     continue
                 raise ApiError(status, body)
 
+    def update_metadata(self, video_id, metadata):
+        """videos.update of snippet + status (title, description, tags, category, language, privacy...)."""
+        body = {"id": video_id, "snippet": metadata["snippet"], "status": metadata["status"]}
+        self.call("PUT", API + "/videos", params={"part": "snippet,status"}, body=body)
+
+    def delete_video(self, video_id):
+        """True when deleted or already gone (404)."""
+        try:
+            self.call("DELETE", API + "/videos", params={"id": video_id})
+        except ApiError as e:
+            if e.code != 404:
+                raise
+        return True
+
     def set_thumbnail(self, video_id, path):
         with open(path, "rb") as f:
             data = f.read()
@@ -759,11 +804,18 @@ def publish(job, progress, status, log=lambda text: None):
             try:
                 job["video_id"], w = publish_youtube(job, lambda d, t: progress(d, t, "YouTube"), status)
                 warnings += ["YouTube: " + x for x in w]
+                for x in w:  # warnings stay in <timeline>.job.log too (the window may be closed unread)
+                    log("warning: YouTube: " + x)
             except Exception as e:
                 log(traceback.format_exc())
                 errors.append("YouTube: %s" % e)
         if job.get("video_id"):
             links.append(("YouTube", "https://youtu.be/" + job["video_id"]))
+            record_status(job)
+            w = delete_old_video(job, status)
+            if w:
+                warnings.append("YouTube: " + w)
+                log("warning: YouTube: " + w)
     if job.get("instagram"):
         if not job.get("instagram_media_id"):
             try:
@@ -777,26 +829,126 @@ def publish(job, progress, status, log=lambda text: None):
     return links, warnings, errors
 
 
+def publication(job):
+    """Where this upload went on YouTube."""
+    return {"VideoId": job["video_id"], "Url": "https://youtu.be/" + job["video_id"],
+            "ChannelId": job.get("channel", ""), "ChannelTitle": job.get("channel_title", ""),
+            "PublishedAt": job.get("publish_at") or dt.datetime.now().isoformat(timespec="seconds"),
+            "Title": job.get("title", "")}
+
+
+def published_record(project, timeline, pipe=None):
+    """The current YouTube video of this timeline (pipeline: Publish.json of the episode, language entry; else the project profile)."""
+    if pipe:
+        if not pipe.get("published_video_id"):
+            return None
+        return {"VideoId": pipe["published_video_id"], "Url": pipe.get("published_url", ""),
+                "ChannelId": pipe.get("published_channel_id", ""), "ChannelTitle": pipe.get("published_channel_title", ""),
+                "PublishedAt": pipe.get("published_at", ""), "ChannelStore": pipe.get("channel_store", "")}
+    return load_profile(project).get("published", {}).get(timeline)
+
+
+def record_status(job):
+    """Remembers where the video was published (once): pipeline episode -> <episode folder>\\Publish.json, language
+    entry (YouTubeVideoId, link, channel, date + the history in Publications), and the Published step in Status.json;
+    other projects -> the project profile."""
+    if job.get("status_recorded"):
+        return
+    pub, st = publication(job), job.get("pipeline_status")
+    try:
+        if st:
+            ctx = pcore.context(st["project"], st["timeline"])
+            history = pcore.read_publish(ctx, st["lang"]).get("Publications") or []
+            pcore.update_publish(ctx, st["lang"], YouTubeVideoId=pub["VideoId"], YouTubeUrl=pub["Url"],
+                                 YouTubeChannelId=pub["ChannelId"], YouTubeChannelTitle=pub["ChannelTitle"],
+                                 PublishedAt=pub["PublishedAt"], Publications=history + [pub],
+                                 ThumbnailSet=bool(job.get("thumbnail_set")), ThumbnailError=job.get("thumbnail_error") or "")
+            pcore.mark_step(ctx, "Published", lang=st["lang"])
+        elif job.get("origin"):
+            prof = load_profile(job["origin"]["project"])
+            prof.setdefault("published", {})[job["origin"]["timeline"]] = pub
+            os.makedirs(PROFILES_DIR, exist_ok=True)
+            with open(profile_path(job["origin"]["project"]), "w", encoding="utf-8") as f:
+                json.dump(prof, f, ensure_ascii=False, indent=2)
+        job["status_recorded"] = True
+    except Exception:
+        pcore.log_error("status")
+
+
+def delete_old_video(job, status=lambda s: None):
+    """After the new upload: deletes the previous video when the form was answered 'Yes, delete the old one'.
+    Returns a warning text or ''."""
+    old = job.get("delete_old")
+    if not old or job.get("old_deleted") or old.get("VideoId") == job.get("video_id"):
+        return ""
+    status("YouTube: deleting the old video %s..." % old["VideoId"])
+    try:
+        YouTube(Auth(old.get("ChannelId") or job["channel"], store=old.get("ChannelStore") or job.get("channel_store"))
+                ).delete_video(old["VideoId"])
+    except Exception as e:
+        return "The old video %s was not deleted (%s) - delete it in YouTube Studio." % (old["Url"], e)
+    job["old_deleted"] = True
+    st = job.get("pipeline_status")
+    if st:
+        try:
+            ctx = pcore.context(st["project"], st["timeline"])
+            history = pcore.read_publish(ctx, st["lang"]).get("Publications") or []
+            for p in history:
+                if p.get("VideoId") == old["VideoId"]:
+                    p["DeletedAt"] = dt.datetime.now().isoformat(timespec="seconds")
+            pcore.update_publish(ctx, st["lang"], Publications=history)
+        except Exception:
+            pcore.log_error("status delete")
+    return ""
+
+
+VERIFY_HINT = ("YouTube accepts custom covers only from a verified channel: verify it at https://www.youtube.com/verify, "
+               "then run SmmPublisher again on this timeline and choose 'Set the cover only'.")
+
+
+def custom_thumbnails_allowed(yt):
+    """False when the channel is not verified (longUploadsStatus != allowed): thumbnails.set is refused then."""
+    try:
+        _, r = yt.call("GET", API + "/channels", params={"part": "status", "mine": "true"})
+        return ((r.get("items") or [{}])[0].get("status") or {}).get("longUploadsStatus") == "allowed"
+    except Exception:
+        return True  # can't tell: try anyway
+
+
+def set_cover(yt, vid, path, status=lambda s: None):
+    """Sets the thumbnail (a just-uploaded video sometimes rejects it for a while); returns the error text or ''."""
+    err = ""
+    for attempt in range(4):
+        status("YouTube: setting cover..." if not attempt else "YouTube: setting cover (try %d)..." % (attempt + 1))
+        try:
+            yt.set_thumbnail(vid, path)
+            return ""
+        except ApiError as e:
+            err = str(e)
+            if e.code == 403:  # not allowed for this channel: retrying won't help
+                return err
+        except Exception as e:
+            err = str(e)
+        if attempt < 3:
+            time.sleep(20)
+    return err
+
+
 def publish_youtube(job, progress, status):
     """Upload + thumbnail + playlist. Returns (video_id, warnings)."""
     if not job.get("channel"):
         raise RuntimeError("No channel in the job - publish again and pick a channel.")
-    yt = YouTube(Auth(job["channel"]))
+    yt = YouTube(Auth(job["channel"], store=job.get("channel_store")))
     status("YouTube: uploading video...")
     video = yt.upload_video(job["video"], build_metadata(job), job["notify"], progress)
     vid, warnings = video["id"], []
     if job.get("thumbnail"):
-        for attempt in range(4):  # a just-uploaded video sometimes rejects the thumbnail for a while
-            status("YouTube: setting cover..." if not attempt else "YouTube: setting cover (try %d)..." % (attempt + 1))
-            try:
-                yt.set_thumbnail(vid, job["thumbnail"])
-                break
-            except Exception as e:
-                if attempt == 3:
-                    warnings.append("Cover not set (%s). Custom thumbnails need a verified channel." % e)
-                else:
-                    time.sleep(20)
+        err = set_cover(yt, vid, job["thumbnail"], status)
+        job["thumbnail_set"], job["thumbnail_error"] = not err, err
+        if err:
+            warnings.append("Cover not set (%s). %s" % (err, VERIFY_HINT))
     else:
+        job["thumbnail_set"], job["thumbnail_error"] = False, "no cover frame was extracted"
         warnings.append("No cover frame was extracted.")
     if job.get("playlist"):
         status("YouTube: adding to playlist...")
@@ -855,6 +1007,13 @@ def install_clipboard_support(root):
         root.bind_class(cls, "<Control-a>", lambda e: (e.widget.event_generate("<<SelectAll>>"), "break")[1])
 
 
+def _try(fn):
+    try:
+        return {"info": fn()}
+    except Exception as e:
+        return {"error": str(e)}
+
+
 def run_form(state_path, result_path):
     import tkinter as tk
     from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -869,10 +1028,18 @@ def run_form(state_path, result_path):
     project = state["project"]
     values = dict(DEFAULTS, **load_profile(project))
     title = state.get("cover_title") or values.get("title") or state.get("timeline", "")
+    pipe = state.get("pipeline")  # episode: texts of the timeline's language + its YouTube channel
+    if pipe:
+        title = pipe.get("title") or title
+        values.update(description=pipe.get("description", ""), tags=pipe.get("tags", ""),
+                      language=pipe.get("language", ""), youtube=True, instagram=False)
+    published = published_record(project, state.get("timeline", ""), pipe)  # the video already on YouTube, if any
+    source_refs = (pipe or {}).get("source_refs") or []  # timestamped source references of the Cutlist fragments
 
     root = tk.Tk()
     install_clipboard_support(root)
-    root.title("SmmPublisher - " + project)
+    refs_var = tk.BooleanVar(value=bool(pcore.plugin_config("SmmPublisher", {}).get("add_source_refs", True)))
+    root.title("SmmPublisher - " + project + (" (%s)" % pipe["lang"] if pipe else ""))
     frm = ttk.Frame(root, padding=12)
     frm.grid(sticky="nsew")
     root.columnconfigure(0, weight=1)
@@ -967,9 +1134,73 @@ def run_form(state_path, result_path):
         threading.Thread(target=work, daemon=True).start()
         wait_result()
 
+    def remove_channel():
+        """Forgets the chosen channel: its sign-in is revoked at Google and its token file deleted."""
+        cid = channels.get(chan_var.get())
+        if not cid:
+            return
+        if not messagebox.askyesno("SmmPublisher", "Remove the channel '%s'?\n\nIts sign-in is revoked; to upload to it "
+                                   "again, add it with 'Add channel...'." % chan_var.get(), parent=root):
+            return
+        forget_channel(channel_path(cid))
+        chan_var.set("")
+        refresh_channels()
+
     add_btn = ttk.Button(chan_row, text="Add channel...", command=add_channel)
     add_btn.pack(side="left", padx=(6, 0))
+    remove_btn = ttk.Button(chan_row, text="Remove", command=remove_channel)
+    remove_btn.pack(side="left", padx=(6, 0))
     refresh_channels()
+    if pipe:  # the channel of this language from ChannelSettings; "Change channel..." / "Remove" manage it
+        def pipe_channel_label():
+            try:
+                with open(pipe["channel_store"], encoding="utf-8") as f:
+                    info = json.load(f)
+                channels.clear()
+                channels[channel_label(info) + "  [" + pipe["lang"] + "]"] = info["id"]
+                chan_box["values"] = list(channels)
+                chan_var.set(next(iter(channels)))
+            except (OSError, ValueError, KeyError):
+                channels.clear()
+                chan_box["values"] = []
+                chan_var.set("not signed in - click Change channel... (" + pipe["lang"] + ")")
+            remove_btn.state(["!disabled"] if channels else ["disabled"])
+
+        def pipe_sign_in():
+            if channels and not messagebox.askyesno(
+                    "SmmPublisher", "Replace the %s channel '%s'?\n\nThe browser opens: choose the Google account and the "
+                    "channel to upload to. The current channel stays until the new sign-in succeeds."
+                    % (pipe["lang"], chan_var.get()), parent=root):
+                return
+            add_btn.state(["disabled"])
+            status.config(text="Sign in in the browser and choose the %s channel..." % pipe["lang"])
+            res = {}
+            threading.Thread(target=lambda: res.update(_try(lambda: Auth(store=pipe["channel_store"]).add_channel())),
+                             daemon=True).start()
+
+            def wait_result():
+                if not res:
+                    return root.after(300, wait_result)
+                add_btn.state(["!disabled"])
+                status.config(text="")
+                if "error" in res:
+                    messagebox.showerror("YouTube sign-in", res["error"], parent=root)
+                pipe_channel_label()
+                bring_to_front(root)
+            wait_result()
+
+        def pipe_remove():
+            if not messagebox.askyesno(
+                    "SmmPublisher", "Remove the %s channel '%s' from this channel's settings?\n\nIts sign-in is revoked; "
+                    "connect the right one with 'Change channel...'." % (pipe["lang"], chan_var.get()), parent=root):
+                return
+            forget_channel(pipe["channel_store"])
+            pipe_channel_label()
+
+        chan_box.state(["disabled"])
+        add_btn.config(text="Change channel...", command=pipe_sign_in)
+        remove_btn.config(command=pipe_remove)
+        pipe_channel_label()
 
     label(12, "Google OAuth file")
     oauth_row = ttk.Frame(frm)
@@ -1102,12 +1333,37 @@ def run_form(state_path, result_path):
     yt_on = tk.BooleanVar(value=values.get("youtube", True))
     ig_on = tk.BooleanVar(value=values.get("instagram", False))
     ttk.Checkbutton(targets, text="YouTube", variable=yt_on).pack(side="left")
-    ttk.Checkbutton(targets, text="Instagram Reels", variable=ig_on).pack(side="left", padx=(12, 0))
+    ig_check = ttk.Checkbutton(targets, text="Instagram Reels", variable=ig_on)
+    ig_check.pack(side="left", padx=(12, 0))
+    if pipe:  # the pipeline publishes to YouTube only
+        ig_on.set(False)
+        ig_check.pack_forget()
+        for w in frm.grid_slaves(row=13):
+            w.grid_remove()
 
     status = ttk.Label(frm, foreground="gray")
     status.grid(row=15, column=0, columnspan=3, sticky="w", pady=(8, 0))
     buttons = ttk.Frame(frm)
     buttons.grid(row=16, column=0, columnspan=3, sticky="e", pady=(8, 0))
+
+    def set_cover_only(p, cover):
+        """Sets the cover on the already published video of this language; no render, no upload."""
+        status.config(text="YouTube: setting cover...")
+        root.update()
+        try:
+            yt = YouTube(Auth(store=p["channel_store"]))
+            if not custom_thumbnails_allowed(yt):
+                raise RuntimeError("the channel is still not verified. " + VERIFY_HINT)
+            err = set_cover(yt, p["published_video_id"], cover)
+            if err:
+                raise RuntimeError(err)
+            ctx = pcore.context(p["project"], p["timeline"])
+            pcore.update_publish(ctx, p["lang"], ThumbnailSet=True, ThumbnailError="")
+        except Exception as e:
+            status.config(text="")
+            return messagebox.showerror("SmmPublisher", "Cover not set: %s" % e, parent=root)
+        messagebox.showinfo("SmmPublisher", "Cover set:\n" + p["published_url"], parent=root)
+        root.destroy()
 
     def collect():
         f = {k: v.get() for k, v in entries.items()}
@@ -1121,7 +1377,7 @@ def run_form(state_path, result_path):
     def on_publish():
         fields = collect()
         try:
-            job = validate(fields)
+            job = add_source_refs(validate(fields))
             if job["youtube"] and not fields["channel"]:
                 raise ValueError("Choose a YouTube channel (Add channel... signs in to a new one).")
             if job["instagram"] and not fields["instagram_account"]:
@@ -1129,13 +1385,48 @@ def run_form(state_path, result_path):
         except ValueError as e:
             messagebox.showerror("SmmPublisher", str(e), parent=root)
             return
+        if state.get("has_cover") is False and not messagebox.askyesno(
+                "SmmPublisher", "The cover is not created: there is no clip on the 'Cover' track at the first frame "
+                "of this timeline (make it with YoutubeCover).\n\nWithout it the first frame of the video becomes "
+                "the YouTube cover.\n\nYes - publish without the cover\nNo - cancel", icon="warning", parent=root):
+            return
+        if pipe and pipe.get("published_url"):
+            cover = pipe.get("cover_file") or ""
+            if pipe.get("published_video_id") and not pipe.get("thumbnail_set") and os.path.isfile(cover):
+                choice = messagebox.askyesnocancel(
+                    "SmmPublisher", "This language (%s) is already published, but its cover was not set:\n%s\n\n"
+                    "Yes - set the cover only (on the published video)\nNo - publish the video again\nCancel - nothing"
+                    % (pipe["lang"], pipe["published_url"]), parent=root)
+                if choice is None:
+                    return
+                if choice:
+                    return set_cover_only(pipe, cover)
+        delete_old = None
+        if published and job["youtube"]:  # published before: ask what happens to that video
+            choice = messagebox.askyesnocancel(
+                "SmmPublisher", "This timeline is already published on YouTube:\n%s\n(%s, %s)\n\n"
+                "Delete the old video?\n\nYes - publish the new one, then delete the old one\n"
+                "No - publish the new one and keep the old one\nCancel - publish nothing\n\n"
+                "To change only the title, description or tags use 'Update info only'."
+                % (published.get("Url"), published.get("ChannelTitle") or published.get("ChannelId") or "?",
+                   published.get("PublishedAt") or "?"), parent=root)
+            if choice is None:
+                return
+            if choice:
+                delete_old = dict(published)
         job.update(channel=fields["channel"], channel_title=chan_var.get(),
-                   instagram_account=fields["instagram_account"], instagram_username=ig_var.get())
+                   instagram_account=fields["instagram_account"], instagram_username=ig_var.get(),
+                   origin={"project": project, "timeline": state.get("timeline", "")})
+        if delete_old:
+            job["delete_old"] = delete_old
+        if pipe:
+            job.update(channel_store=pipe["channel_store"], instagram=False, pipeline_status={
+                "project": pipe["project"], "timeline": pipe["timeline"], "lang": pipe["lang"]})
         publish_btn.state(["disabled"])
         checks_to_run = []
         if job["youtube"]:
             checks_to_run.append(("YouTube sign-in", "Checking YouTube sign-in (finish it in the browser if it opens)...",
-                                  lambda: Auth(fields["channel"]).access_token()))
+                                  lambda: Auth(fields["channel"], store=job.get("channel_store")).access_token()))
         if job["instagram"]:
             checks_to_run.append(("Instagram account", "Checking the Instagram account...",
                                   lambda: IgAccount(fields["instagram_account"]).check()))
@@ -1149,14 +1440,90 @@ def run_form(state_path, result_path):
                 publish_btn.state(["!disabled"])
                 messagebox.showerror(title_text, str(e), parent=root)
                 return
-        save_profile(project, fields)
+        if job["youtube"]:
+            status.config(text="Checking whether the channel may use custom covers...")
+            root.update()
+            allowed = custom_thumbnails_allowed(YouTube(Auth(fields["channel"], store=job.get("channel_store"))))
+            status.config(text="")
+            if not allowed and not messagebox.askyesno(
+                    "SmmPublisher", "This YouTube channel is not verified, so YouTube will refuse the cover "
+                    "(the first frame with the title) and pick a frame itself.\n\n" + VERIFY_HINT +
+                    "\n\nPublish anyway?", parent=root):
+                publish_btn.state(["!disabled"])
+                return
+        save_texts(fields)  # episode: back into SourceOrEpisodeSettings; other projects: the profile
         with open(result_path, "w", encoding="utf-8") as f:
             json.dump(job, f, ensure_ascii=False, indent=2)
         root.destroy()
 
+    def save_texts(fields):
+        """Episode: the edited title / description / tags go back to SourceOrEpisodeSettings of the language."""
+        if not pipe:
+            return save_profile(project, fields)
+        try:
+            ctx = pcore.context(pipe["project"], pipe["timeline"])
+            level = pcore.item_file(ctx["folder"])
+            for key, value in (("Title", fields["title"]), ("Description", fields["description"]), ("Tags", fields["tags"])):
+                pcore.save_override(ctx, level, [key + pipe["lang"]], value.strip())
+        except Exception:
+            pcore.log_error("save texts")
+
+    def add_source_refs(job):
+        """Ticked 'Add timestamped source reference': the Cutlist fragments' sources (YouTube link with ?t= and the
+        visible time span, or course + file + time span) go to the end of the description. They are not saved into
+        the episode's texts, so they are never doubled."""
+        try:
+            cfg = pcore.plugin_config("SmmPublisher", {})
+            cfg["add_source_refs"] = bool(refs_var.get())
+            pcore.save_plugin_config("SmmPublisher", cfg)
+        except Exception:
+            pass
+        if not refs_var.get():
+            return job
+        new = [r for r in source_refs if r not in job["description"]]
+        if new:
+            job["description"] = (job["description"].rstrip() + "\n\n" if job["description"].strip() else "") + "\n".join(new)
+            if len(job["description"].encode("utf-8")) > 5000:
+                raise ValueError("Description with the source references is longer than 5000 bytes - "
+                                 "shorten it or untick 'Add timestamped source reference'.")
+        return job
+
+    def on_update_info():
+        """Only the metadata of the published video (title, description, tags, category, language, privacy...):
+        no render, no upload."""
+        fields = collect()
+        try:
+            job = add_source_refs(validate(fields))
+        except ValueError as e:
+            return messagebox.showerror("SmmPublisher", str(e), parent=root)
+        update_btn.state(["disabled"])
+        status.config(text="YouTube: updating the video info...")
+        root.update()
+        try:
+            yt = YouTube(Auth(published.get("ChannelId") or fields["channel"] or None,
+                              store=published.get("ChannelStore") or (pipe or {}).get("channel_store")))
+            yt.update_metadata(published["VideoId"], build_metadata(job))
+        except Exception as e:
+            update_btn.state(["!disabled"])
+            status.config(text="")
+            return messagebox.showerror("SmmPublisher", "The video info was not updated: %s" % e, parent=root)
+        save_texts(fields)
+        if pipe:
+            pcore.update_publish(pcore.context(pipe["project"], pipe["timeline"]), pipe["lang"],
+                                 MetadataUpdatedAt=dt.datetime.now().isoformat(timespec="seconds"))
+        messagebox.showinfo("SmmPublisher", "Video info updated:\n" + published.get("Url", ""), parent=root)
+        root.destroy()  # no result file -> nothing is rendered
+
     ttk.Button(buttons, text="Cancel", command=root.destroy).pack(side="right", padx=(6, 0))
     publish_btn = ttk.Button(buttons, text="Render & Publish", command=on_publish)
     publish_btn.pack(side="right")
+    if source_refs:  # episode with Cutlist fragments
+        ttk.Checkbutton(buttons, text="Add timestamped source reference (%d)" % len(source_refs),
+                        variable=refs_var).pack(side="left", padx=(0, 12))
+    update_btn = ttk.Button(buttons, text="Update info only", command=on_update_info)
+    if published:  # only for a timeline that is already on YouTube
+        update_btn.pack(side="right", padx=(0, 6))
+        ttk.Label(buttons, text="Published: " + published.get("Url", ""), foreground="gray").pack(side="left", padx=(0, 12))
     root.bind("<Escape>", lambda e: root.destroy())
     bring_to_front(root)
     root.mainloop()

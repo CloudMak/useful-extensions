@@ -17,7 +17,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PUBLISHER = os.path.join(HERE, "smm_publisher.py")
-DATA_DIR = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), "Documents", "SmmPublisher")
+DATA_DIR = os.path.join(os.environ.get("USERPROFILE") or os.path.expanduser("~"), "Documents", "DaVinci", "Plugins", "SmmPublisher")
 COVER_MARKER = "yt-cover-title"
 MAX_THUMB_BYTES = 2 * 1024 * 1024
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
