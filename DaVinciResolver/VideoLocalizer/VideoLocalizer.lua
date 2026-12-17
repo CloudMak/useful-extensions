@@ -7,6 +7,8 @@
 --   translated narrator audio with its text marker, dubs on SourceFragmentsTranslation); makes the labels and text
 --   slides as copies of the main timeline's Text+ (new text for the slides); the cover on Cover; subtitles on
 --   Subtitles (not over the cover frames and the TextFillers clips). Then it reports LOC_DONE.
+-- Started by ChannelManager (Fusion RunScript) the global "resolve" may be missing: take it from bmd.
+if not resolve then pcall(function() resolve = bmd.scriptapp("Resolve") end) end
 local HOME = os.getenv("USERPROFILE") or os.getenv("HOME") or ""
 local SEP = os.getenv("USERPROFILE") and "\\" or "/"
 local QUEUE = HOME .. SEP .. "Documents" .. SEP .. "DaVinci" .. SEP .. "Queue"
@@ -233,11 +235,14 @@ end
 
 -- A Text+ title of at most `length` frames built past the end of the timeline (ripple insert, cut by a 2nd insert).
 local function make_title(tl, fps, drop, length)
-  local stage = tl:GetEndFrame() + math.floor(fps * 10)
+  local stage = tl:GetEndFrame()  -- Resolve keeps the playhead at the timeline end at most
   local it
   for attempt = 1, 4 do -- Resolve sometimes refuses an insert right after the previous one: wait and retry
     if attempt > 1 then wait(0.3 * attempt) end
     tl:SetCurrentTimecode(frame_tc(stage, fps, drop))
+    -- Resolve may stop the playhead on the last frame instead of the end: an insert there would cut the last
+    -- clips, so nothing is inserted unless the playhead is exactly at the end.
+    if tl:GetCurrentTimecode() ~= frame_tc(stage, fps, drop) then return nil end
     it = tl:InsertFusionTitleIntoTimeline("Text+")
     if it then break end
   end
@@ -280,13 +285,22 @@ local function put_title(tl, fps, drop, track, s, e, apply)
   return true
 end
 
+-- Inputs that describe the image / the tool, not the look of the text: copying them from another title broke the
+-- new title's composition (render: "The Fusion composition ... could not be processed", log: "No frame available
+-- for MediaOut1"). The new Text+ keeps its own values for these.
+local NOT_COPIED = { Width = true, Height = true, UseFrameFormatSettings = true, Depth = true, PixelAspect = true,
+  ImageOrigin = true, GlobalIn = true, GlobalOut = true, Comments = true, FrameRenderScript = true,
+  StartRenderScripts = true, EndRenderScripts = true, StartRenderScript = true, EndRenderScript = true,
+  EffectMask = true, Blend = true, ProcessWhenBlendIs00 = true, ApplyMaskInverted = true, MultiplyByMask = true,
+  FitMask = true, MaskChannel = true, MaskLow = true, MaskHigh = true, ApplyMode = true }
+
 local function read_inputs(item)
   local _, tp = text_tool(item)
   local out = {}
   if not tp then return out end
   for _, inp in pairs(tp:GetInputList() or {}) do
     local ok, idn = pcall(function() return inp:GetAttrs().INPS_ID end)
-    if ok and idn then
+    if ok and idn and not NOT_COPIED[idn] then
       local v = tp:GetInput(idn)
       if v ~= nil then out[#out + 1] = { idn, v } end
     end
@@ -380,36 +394,77 @@ local function get_bin(mp)
 end
 
 -- rows: kind, track, path, src_in_sec, src_out_sec, record_frame, marker_name, marker_note, marker_color
-local function place_media(proj, tl, rows, shift, fps)
+local function place_media(proj, tl, rows, shift, fps, shared)
   local mp = proj:GetMediaPool()
   mp:SetCurrentFolder(get_bin(mp))
-  local pool, placed, failed = {}, 0, {}
-  for _, r in ipairs(rows) do
-    local mtype, track, path = tonumber(r[1]), r[2], r[3]
-    local s_in, s_out, rec = tonumber(r[4]) or 0, tonumber(r[5]) or 0, (tonumber(r[6]) or 0) + shift
+  local pool, placed, failed, replaced = {}, 0, {}, 0
+  local filler_end = nil  -- VideoFillers pieces go back to back (no black frame from frame-rate rounding)
+  local function media(path)
     if pool[path] == nil then
       local imported = mp:ImportMedia({ path })
       pool[path] = imported and imported[1] or false
     end
-    local mpi = pool[path]
+    return pool[path]
+  end
+  -- A VideoFillers piece Resolve refused: the same place from the start of a shared filler long enough for it
+  -- (shared = {{path, seconds}, ...}, longest first; the refused file itself is tried last).
+  local next_shared = 0
+  local function shared_fill(rec, span, refused)
+    local idx = find_track(tl, "video", "VideoFillers")
+    for k = 1, #shared do
+      local cand = shared[(next_shared + k - 1) % #shared + 1]
+      if cand[1] ~= refused and (tonumber(cand[2]) or 0) * fps >= span + 3 then
+        local mpi = media(cand[1])
+        if mpi then
+          local cf = num(mpi:GetClipProperty("FPS"), fps)
+          local n = math.max(1, math.floor(span * cf / fps + 0.5))
+          local res = mp:AppendToTimeline({ { mediaPoolItem = mpi, startFrame = 0, endFrame = n - 1, mediaType = 1,
+            trackIndex = idx, recordFrame = rec } })
+          if res and res[1] then
+            next_shared = (next_shared + k) % #shared
+            return res[1]
+          end
+        end
+      end
+    end
+    return nil
+  end
+  for _, r in ipairs(rows) do
+    local mtype, track, path = tonumber(r[1]), r[2], r[3]
+    local s_in, s_out, rec = tonumber(r[4]) or 0, tonumber(r[5]) or 0, (tonumber(r[6]) or 0) + shift
+    local mpi = media(path)
+    local filler = mtype == 1 and track == "VideoFillers"
+    local done = false
     if mpi then
       local cf = num(mpi:GetClipProperty("FPS"), fps)
       local first = math.floor(s_in * cf + 0.5)
       local frames = math.max(1, math.floor((s_out - s_in) * cf + 0.5))
+      if filler then
+        local target_end = rec + math.floor((s_out - s_in) * fps + 0.5)
+        if filler_end and math.abs(filler_end - rec) <= 3 then rec = filler_end end
+        frames = math.max(1, math.floor((target_end - rec) * cf / fps + 0.5))
+        local total = tonumber(mpi:GetClipProperty("Frames") or "")
+        if total and total > 0 and first + frames > total then first = math.max(0, total - frames) end
+      end
       local idx = find_track(tl, mtype == 1 and "video" or "audio", track)
       local res = mp:AppendToTimeline({ { mediaPoolItem = mpi, startFrame = first, endFrame = first + frames - 1,
         mediaType = mtype, trackIndex = idx, recordFrame = rec } })
+      if res and res[1] and filler then filler_end = res[1]:GetEnd() end
       if res and res[1] then
-        placed = placed + 1
+        placed, done = placed + 1, true
         if r[7] and r[7] ~= "" then res[1]:AddMarker(0, r[9] ~= "" and r[9] or "Blue", r[7], r[8] or "", 1) end
-      else
-        failed[#failed + 1] = track .. ": " .. path
       end
-    else
-      failed[#failed + 1] = "import: " .. path
     end
+    if not done and filler then
+      if filler_end and math.abs(filler_end - rec) <= 3 then rec = filler_end end
+      local item = shared_fill(rec, math.max(1, math.floor((s_out - s_in) * fps + 0.5)), path)
+      if item then
+        filler_end, placed, replaced, done = item:GetEnd(), placed + 1, replaced + 1, true
+      end
+    end
+    if not done then failed[#failed + 1] = (mpi and (track .. ": ") or "import: ") .. path end
   end
-  return placed, failed
+  return placed, failed, replaced
 end
 
 -- rows: track, start, end, ref_track, ref_start, text ("" = keep the original text)
@@ -496,7 +551,7 @@ local function main()
   if not tl then return say("Could not create " .. name .. ".") end
   local shift = tl:GetStartFrame() - t0
 
-  local placed, failed = place_media(proj, tl, rows_of(payload(res, "m")), shift, fps)
+  local placed, failed, replaced = place_media(proj, tl, rows_of(payload(res, "m")), shift, fps, rows_of(payload(res, "f")))
   local copies, copy_failed = place_copies(src, tl, rows_of(payload(res, "l")), shift, fps, drop)
 
   -- cover on the first frame(s)
@@ -519,6 +574,7 @@ local function main()
   tl:SetCurrentTimecode(frame_tc(tl:GetStartFrame(), fps, drop))
   pm:SaveProject()
   local report = string.format("%d clips, %d labels/slides, %d subtitles", placed, copies, subs)
+  if replaced > 0 then report = report .. string.format(" (%d filler piece(s) replaced by shared fillers)", replaced) end
   if #failed > 0 or copy_failed > 0 then
     report = report .. string.format(". Not placed: %d clip(s), %d title(s)", #failed, copy_failed)
     for i = 1, math.min(#failed, 5) do report = report .. " | " .. failed[i] end

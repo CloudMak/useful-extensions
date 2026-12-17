@@ -4,7 +4,7 @@
 # here: the WAV is transcribed with faster-whisper, split into subtitle cues and answered with tiny marker WAVs in
 # the queue whose names carry the percent-encoded cues and style (read via MediaStorage:GetFileList). The Lua script
 # then builds styled Text+ titles on the "Subtitles" track. The SRT copy goes to the episode Subtitles folder.
-import ctypes, datetime, glob, json, os, re, shutil, socket, threading, time, traceback, urllib.request, wave
+import ctypes, datetime, glob, json, math, os, re, shutil, socket, threading, time, traceback, urllib.request, wave
 import queue as queue_mod
 import tkinter as tk
 from tkinter import ttk, messagebox, colorchooser
@@ -52,8 +52,20 @@ DEFAULTS = {
     "max_lines": 2,
     "max_duration": 4.5,
     "uppercase": False,
+    "numbers_as_words": False,  # "5" -> "пять" / "five" in the subtitles (language of the subtitles)
+    # "fusion": ONE clip on the "Subtitles" video track whose Fusion comp holds a Text+ per subtitle (the exact
+    #           Text+ look, one timeline edit - placing many Text+ titles one by one crashed Resolve);
+    # "track": Resolve's own subtitle track (SRT import; its look is the track style, not reachable by scripts);
+    # "textplus": one Text+ title per subtitle on the "Subtitles" video track (the old way).
+    "placement": "fusion",
+    "subtitle_track": "SubtitlesVideo",  # name of the subtitle track (Template structure)
     "style": dict(DEFAULT_STYLE),
 }
+
+
+PLACEMENTS_UI = {"fusion": "Text+ in one Fusion clip (Subtitles track)",
+                 "track": "Subtitle track (Resolve subtitles)",
+                 "textplus": "Text+ titles one by one (Subtitles track)"}
 
 
 class Cancelled(Exception):
@@ -118,14 +130,96 @@ def style_string(style):
     return ";".join(out)
 
 
-def send_answer(req_id, style=None, cues=None):
+def track_answer(cfg, srt=None, host=None):
+    """Placement payloads: m = mode (fusion | track | textplus), n = subtitle track name, l = 'max_chars;max_seconds'
+    (the subtitle settings the Lua script checks and applies), f = SRT for the subtitle track, h = host video
+    of the Fusion clip ("fusion" mode)."""
+    # Resolve takes whole seconds only for the caption duration limit ('4.5' is refused): rounded up, so no
+    # subtitle of the plugin goes over Resolve's limit.
+    out = {"m": cfg.get("placement") or "fusion", "n": cfg.get("subtitle_track") or "SubtitlesVideo",
+           "l": f"{int(cfg['max_chars'])};{math.ceil(float(cfg['max_duration']))}"}
+    if srt:
+        out["f"] = srt
+    if host:
+        out["h"] = host
+    return out
+
+
+def parse_frame(text):
+    """'width;height;fps' sent by the Lua script -> (1080, 1920, 25.0)."""
+    try:
+        w, h, fps = (text or "").split(";")
+        return int(float(w)), int(float(h)), float(fps)
+    except ValueError:
+        return 1080, 1920, 25.0
+
+
+def make_host(path, seconds, frame):
+    """Black video the Fusion clip of the "fusion" mode sits on (its comp ignores the picture and draws the
+    subtitles over transparency): timeline size and frame rate, as long as the subtitles."""
+    w, h, fps = frame
+    ffmpeg = core.find_ffmpeg()
+    if not ffmpeg:
+        raise RuntimeError("ffmpeg not found (winget install Gyan.FFmpeg)")
+    r = core.run_hidden([ffmpeg, "-y", "-v", "error", "-f", "lavfi", "-i",
+                         f"color=c=black:s={w}x{h}:r={fps:g}:d={seconds:.3f}", "-c:v", "libx264", "-preset",
+                         "ultrafast", "-crf", "51", "-pix_fmt", "yuv420p", "-an", path], capture_output=True, text=True)
+    if r.returncode != 0 or not os.path.isfile(path):
+        raise RuntimeError("ffmpeg could not make the subtitle clip: " + (r.stderr or "")[-300:])
+    return path
+
+
+def parse_blocked(text):
+    """'cover_end|s-e,s-e' (seconds from the timeline start, sent by the Lua script) -> (cover_end, [(s, e)])."""
+    head, _, spans = (text or "").partition("|")
+    try:
+        cover = float(head or 0)
+    except ValueError:
+        cover = 0.0
+    out = []
+    for sp in spans.split(","):
+        a, _, b = sp.partition("-")
+        try:
+            out.append((float(a), float(b)))
+        except ValueError:
+            pass
+    return cover, out
+
+
+def filter_cues(cues, blocked):
+    """Same rule as the Text+ placement: nothing on the cover frames; a cue cut by a TextFillers clip keeps its
+    longest free part; a cue inside one is dropped."""
+    cover, spans = blocked
+    out = []
+    for s, e, t in cues:
+        pieces = [(max(s, cover), e)]
+        for bs, be in spans:
+            nxt = []
+            for ps, pe in pieces:
+                if be <= ps or bs >= pe:
+                    nxt.append((ps, pe))
+                else:
+                    if bs > ps:
+                        nxt.append((ps, bs))
+                    if be < pe:
+                        nxt.append((be, pe))
+            pieces = nxt
+        best = max(pieces, key=lambda p: p[1] - p[0], default=None)
+        if best and best[1] - best[0] >= 0.05:
+            out.append((best[0], best[1], t))
+    return out
+
+
+def send_answer(req_id, style=None, cues=None, extra=None):
     """res_<id>_sNNNN_<chunk>.wav = style, res_<id>_cNNNN_<chunk>.wav = cues
-    (start_ms RS end_ms RS text, cues separated by US), then res_<id>_end / _cancel."""
+    (start_ms RS end_ms RS text, cues separated by US), extra = {letter: text}, then res_<id>_end / _cancel."""
     payloads = []
     if style is not None:
         payloads.append(("s", style_string(style)))
     if cues is not None:
         payloads.append(("c", "\x1f".join(f"{int(s * 1000)}\x1e{int(e * 1000)}\x1e{t}" for s, e, t in cues)))
+    for k, v in (extra or {}).items():
+        payloads.append((k, v))
     for kind, value in payloads:
         enc = encode(value)
         for n in range(0, len(enc), CHUNK):
@@ -294,27 +388,62 @@ def transcribe(cfg, model_dir, wav, report, cancel):
     # silent goes to Whisper on its own - no VAD and no "no speech" skipping, so clip audio between
     # voice-over parts can't be dropped. Only segments Whisper itself is sure are not speech are removed.
     chunks = split_chunks(audio)
-    words = []
-    for i, (a, b) in enumerate(chunks):
-        if cancel.is_set():
-            raise Cancelled()
-        report(a / len(audio), f"Transcribing... {fmt_time(a / 16000)} / {fmt_time(duration)}")
-        piece = audio[a:b]
-        if float(np.sqrt((piece ** 2).mean())) < 0.003:
-            continue  # silence
-        off = a / 16000
-        segments, _info = model.transcribe(piece, language=None if lang == "auto" else lang,
+
+    def run(a, b):
+        """Words of audio[a:b] (samples) with timeline times."""
+        off, out = a / 16000, []
+        segments, _info = model.transcribe(audio[a:b], language=None if lang == "auto" else lang,
                                            word_timestamps=True, beam_size=5, vad_filter=False,
                                            no_speech_threshold=None, condition_on_previous_text=False)
+        cfg.setdefault("detected_language", getattr(_info, "language", None))  # for "numbers as words" with auto
         for seg in segments:
             if seg.no_speech_prob > 0.9 and seg.avg_logprob < -1.2:
                 continue
             for w in seg.words or []:
                 t = w.word.strip()
                 if t:
-                    words.append((t, off + float(w.start), off + float(w.end)))
+                    out.append((t, off + float(w.start), off + float(w.end)))
+        return out
+
+    words = []
+    for i, (a, b) in enumerate(chunks):
+        if cancel.is_set():
+            raise Cancelled()
+        report(a / len(audio), f"Transcribing... {fmt_time(a / 16000)} / {fmt_time(duration)}")
+        if float(np.sqrt((audio[a:b] ** 2).mean())) < 0.003:
+            continue  # silence
+        got = run(a, b)
+        # Whisper sometimes stops early inside a piece (e.g. where another voice starts) and drops the rest.
+        # Every gap of the piece without words that still sounds like speech is recognised again on its own.
+        for gs, ge in speech_gaps(audio, a, b, got):
+            if cancel.is_set():
+                raise Cancelled()
+            got += [w for w in run(gs, ge) if w[1] >= gs / 16000 - 0.05 and w[2] <= ge / 16000 + 0.05]
+        words += sorted(got, key=lambda w: w[1])
     report(1.0, "Transcribing... done")
     return words
+
+
+def speech_gaps(audio, a, b, words, sr=16000, min_gap=1.0, min_speech=0.5, level=0.02):
+    """[(start, end)] sample ranges inside audio[a:b] that have no recognised words, last at least min_gap s and
+    hold at least min_speech s of 0.1 s frames louder than `level` (the audio is levelled to ~0.1 RMS)."""
+    import numpy as np
+    covered = sorted((int(s * sr), int(e * sr)) for _, s, e in words)
+    gaps, pos = [], a
+    for s, e in covered + [(b, b)]:
+        if s - pos >= min_gap * sr:
+            gaps.append((pos, min(s, b)))
+        pos = max(pos, e)
+    hop, out = sr // 10, []
+    for gs, ge in gaps:
+        piece = audio[gs:ge]
+        n = len(piece) // hop
+        if n == 0:
+            continue
+        rms = np.sqrt((piece[: n * hop].reshape(n, hop) ** 2).mean(axis=1))
+        if (rms > level).sum() * 0.1 >= min_speech:
+            out.append((max(a, gs - hop), min(b, ge + hop)))  # 0.1 s margin so no word is cut
+    return out
 
 
 def split_chunks(audio, sr=16000, max_len=25.0, min_len=12.0):
@@ -360,7 +489,46 @@ def wrap(text, width):
     return lines
 
 
+NUM_RE = re.compile(r"^(\W*?)(\d+(?:[.,]\d+)?)(%?)(\W*)$")
+PERCENT = {"ru": "процентов", "en": "percent", "vi": "phần trăm"}
+
+
+def number_words(text, lang):
+    """'5,' -> 'пять,'; '2,5%' -> 'две целых пять десятых процентов'. Other tokens ('3-х', 'COVID-19') stay."""
+    m = NUM_RE.match(text)
+    if not m:
+        return text
+    lead, num, pct, tail = m.groups()
+    from num2words import num2words
+    value = float(num.replace(",", ".")) if ("," in num or "." in num) else int(num)
+    words = num2words(value, lang=lang)
+    if pct:
+        words += " " + PERCENT.get(lang, "percent")
+    return lead + words + tail
+
+
+def spell_numbers(words, cfg):
+    """Numbers as words in the language of the subtitles (setting "Numbers as words")."""
+    lang = cfg.get("language")
+    if not lang or lang == "auto":
+        lang = cfg.get("detected_language") or "ru"
+    try:
+        import num2words  # noqa: F401
+    except ImportError:
+        log_error("numbers as words: num2words is not installed (run install.ps1)")
+        return words
+    out = []
+    for t, s, e in words:
+        try:
+            out.append((number_words(t, lang), s, e))
+        except Exception:  # unsupported language or number: keep the digits
+            out.append((t, s, e))
+    return out
+
+
 def build_cues(words, cfg):
+    if cfg.get("numbers_as_words"):
+        words = spell_numbers(words, cfg)
     width, max_lines = int(cfg["max_chars"]), int(cfg["max_lines"])
     max_dur = float(cfg["max_duration"])
     groups, cur = [], []
@@ -499,6 +667,12 @@ class SettingsDialog(tk.Toplevel):
         entry(tr, "Max seconds per subtitle", "max_duration", cfg["max_duration"])
         self.upper = tk.BooleanVar(value=bool(cfg["uppercase"]))
         row(tr, "UPPERCASE", ttk.Checkbutton(tr, variable=self.upper))
+        self.num_words = tk.BooleanVar(value=bool(cfg.get("numbers_as_words")))
+        row(tr, "Numbers as words (5 -> пять)", ttk.Checkbutton(tr, variable=self.num_words))
+        self.placement = tk.StringVar(value=PLACEMENTS_UI.get(cfg.get("placement") or "track", PLACEMENTS_UI["track"]))
+        row(tr, "Place subtitles on", ttk.Combobox(tr, textvariable=self.placement, values=list(PLACEMENTS_UI.values()),
+                                                   state="readonly", width=34))
+        entry(tr, "Subtitle track name", "subtitle_track", cfg.get("subtitle_track") or "SubtitlesVideo")
         entry(tr, "SRT output root", "output_root", cfg["output_root"], 28)
         ttk.Label(tr, text="SRT goes to <root>\\Projects\\<project>\\", foreground="#777").grid(
             row=r, column=0, columnspan=2, sticky="w", padx=8)
@@ -542,6 +716,9 @@ class SettingsDialog(tk.Toplevel):
                 max_lines=max(1, int(self.vars["max_lines"].get())),
                 max_duration=max(1.0, float(self.vars["max_duration"].get())),
                 uppercase=bool(self.upper.get()),
+                numbers_as_words=bool(self.num_words.get()),
+                placement=next((k for k, v in PLACEMENTS_UI.items() if v == self.placement.get()), "track"),
+                subtitle_track=self.vars["subtitle_track"].get().strip() or "SubtitlesVideo",
                 output_root=self.vars["output_root"].get().strip() or DEFAULTS["output_root"],
                 style=st,
             )
@@ -563,9 +740,12 @@ class SettingsDialog(tk.Toplevel):
 class JobWindow(tk.Toplevel):
     """Progress window for one 'Auto Subtitles' run: model download, transcription, answer."""
 
-    def __init__(self, master, req_id, project, timeline, wav):
+    def __init__(self, master, req_id, project, timeline, wav, blocked="", frame=""):
         super().__init__(master)
         self.req_id, self.project, self.timeline, self.wav = req_id, project, timeline, wav
+        self.blocked = parse_blocked(blocked)
+        self.frame = parse_frame(frame)
+        self.track_srt = self.host = None
         self.ctx = core.context(project, timeline)
         self.cfg = load_config(self.ctx)
         if self.ctx.get("kind"):  # pipeline project: recognise the timeline's language
@@ -599,8 +779,21 @@ class JobWindow(tk.Toplevel):
                 srt = os.path.join(folder, safe_name(self.timeline) + ".srt")
                 try:
                     write_srt(cues, srt)
+                    self.srt = srt
                 except OSError:
                     log_error("write srt")
+                placement = self.cfg.get("placement") or "fusion"
+                if placement in ("track", "fusion"):
+                    # Without the cover frames and the TextFillers clips (Text+ one by one does this in Lua).
+                    kept = filter_cues(cues, self.blocked)
+                    if kept and placement == "track":
+                        self.track_srt = os.path.join(folder, safe_name(self.timeline) + ".track.srt")
+                        write_srt(kept, self.track_srt)
+                    if kept and placement == "fusion":
+                        self.report(None, "Making the subtitle clip...")
+                        self.host = make_host(os.path.join(folder, safe_name(self.timeline) + ".subtitles.mp4"),
+                                              kept[-1][1] + 0.5, self.frame)
+                    cues = kept
             self.events.put(("done", cues))
         except Cancelled:
             self.events.put(("cancelled",))
@@ -628,7 +821,11 @@ class JobWindow(tk.Toplevel):
                     cues = ev[1]
                     if cues:
                         core.mark_step(self.ctx, "Subtitles")
-                        self.finish(lambda: send_answer(self.req_id, self.cfg["style"], cues))
+                        if getattr(self, "srt", None) and self.ctx.get("kind") == "Episode":  # only AutoSubtitles
+                            core.set_localization(self.ctx, self.ctx["lang"], subtitlesCreated=True,
+                                                  subtitlesFile="Subtitles/" + os.path.basename(self.srt))
+                        self.finish(lambda: send_answer(self.req_id, self.cfg["style"], cues,
+                                                        track_answer(self.cfg, self.track_srt, self.host)))
                     else:
                         self.finish(lambda: send_answer(self.req_id))
                         messagebox.showinfo("AutoSubtitles", "No speech was found in the timeline audio.")
@@ -661,12 +858,30 @@ class JobWindow(tk.Toplevel):
 
 # ---------- PipelineService entry ----------
 
+SPACER = os.path.join(APP_DIR, "spacer.wav")  # the Lua script reads this path (APP .. SEP .. "spacer.wav")
+
+
+def ensure_spacer(seconds=180):
+    """Silent WAV the Lua script lays after the timeline end while it builds titles: Resolve keeps the playhead
+    inside the timeline, so without it the build area past the end can't be reached."""
+    if os.path.isfile(SPACER) and os.path.getsize(SPACER) > 1000:
+        return
+    tmp = SPACER + ".tmp"
+    with wave.open(tmp, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * 8000 * seconds)
+    os.replace(tmp, SPACER)
+
+
 def handle(svc, kind, parts):
     # AUTOSUBS_REQ id mode(subs|style) project timeline wav
     if kind != "AUTOSUBS_REQ" or len(parts) < 6:
         return
     for d in (AUDIO, MODELS):
         os.makedirs(d, exist_ok=True)
+    ensure_spacer()
     for path in glob.glob(os.path.join(AUDIO, "*")):  # old renders
         try:
             if time.time() - os.path.getmtime(path) > 6 * 3600:
@@ -674,10 +889,13 @@ def handle(svc, kind, parts):
         except OSError:
             pass
     req_id, mode, project, timeline, wav = parts[1:6]
+    blocked = parts[6] if len(parts) > 6 else ""
+    frame = parts[7] if len(parts) > 7 else ""
     project = project or "Untitled Project"
     if mode == "subs":
-        JobWindow(svc.root, req_id, project, timeline or "Timeline", wav)
+        JobWindow(svc.root, req_id, project, timeline or "Timeline", wav, blocked, frame)
     else:
         SettingsDialog(svc.root, load_config(core.context(project, timeline)), "Apply to subtitles",
-                       lambda cfg, r=req_id: send_answer(r, cfg["style"]) if cfg else send_answer(r),
+                       lambda cfg, r=req_id: send_answer(r, cfg["style"], None, track_answer(cfg)) if cfg
+                       else send_answer(r),
                        f"Subtitle Style - {project}")

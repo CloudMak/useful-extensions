@@ -106,8 +106,7 @@ class SourceWindow(tk.Toplevel):
             return messagebox.showerror(TITLE, "Source %s%03d already exists." % (prefix, n), parent=self)
         folder = os.path.join(core.sources_dir(channel), folder_name)
         os.makedirs(os.path.join(folder, "_Settings"), exist_ok=True)
-        if not os.path.isfile(core.item_file(folder)):
-            core.write_json(core.item_file(folder), {})
+        core.update_meta(core.channel_of(folder), lambda m: core.ensure_node(m, folder, "Source"))
         os.makedirs(os.path.dirname(template_drp()), exist_ok=True)
         self.answered = True
         core.answer(self.req_id, {"p": project, "d": template_drp(), "f": pm_path,

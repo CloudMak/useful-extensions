@@ -6,7 +6,7 @@
 # no channel) asks for the channel (required). The episode goes to that channel's Episodes folder and Project Manager
 # folder and inherits its settings (tags, FragmentDisclamer, publishing); the name keeps the source number
 # (S001_E### / CS001_E###), E### is the next free one for this source in that channel.
-# OK -> Channel\Episodes\S001_E001_<slug>\ with _Settings (SourceOrEpisodeSettings, Status.json, Usage.json),
+# OK -> Channel\Episodes\S001_E001_<slug>\ with _Settings (Status.json, Usage.json), its node in ChannelMetadata.json,
 # Cutlist.xml (ClipId, source file, start/end, YouTube link + author) and the answer for the Lua script, which makes
 # the Resolve project from Template.drp, lays the clips on SourceFragments from the Cutlist (ClipId in a clip marker)
 # and puts a FragmentDisclamer label on Labels over every clip, then reports CNEP_DONE. After that the transcripts
@@ -60,8 +60,14 @@ class EpisodeWindow(tk.Toplevel):
         frm.pack(fill="both", expand=True)
         frm.columnconfigure(1, weight=1)
         if self.src.get("kind") != "Source":
-            ttk.Label(frm, text="Open a Source project made by CreateNewSource (this project is not in ProjectIndex.json).",
-                      foreground="#a00").grid(row=0, column=0, columnspan=2, sticky="w")
+            what = ("an episode" if self.src.get("kind") == "Episode" else
+                    "not a project of the pipeline (it is in no ChannelMetadata.json)")
+            ttk.Label(frm, text=f"The open project '{project}' is {what}.\n"
+                                "An episode is made from a Source project: open the Template project, run CreateNewSource "
+                                "(it creates and opens the Source project),\nput the video on the Source track "
+                                "(YoutubeVideoDownloader or from a folder), cut the fragments onto SourceFragments, "
+                                "select them and run CreateNewEpisode.",
+                      foreground="#a00", justify="left").grid(row=0, column=0, columnspan=2, sticky="w")
             ttk.Button(frm, text="Close", command=self.cancel).grid(row=1, column=1, sticky="e", pady=8)
             core.bring_to_front(self)
             return
@@ -220,7 +226,8 @@ class EpisodeWindow(tk.Toplevel):
             os.makedirs(os.path.join(folder, sub), exist_ok=True)
         ctx = {"kind": "Episode", "channel": self.channel, "folder": folder, "lang": "Ru"}
         level = core.item_file(folder)
-        core.write_json(level, {})
+        core.update_meta(core.channel_of(folder),
+                         lambda m: core.ensure_node(m, folder, "Episode"))
         for lang, (title, desc, tags) in self.fields.items():
             core.save_override(ctx, level, ["Title" + lang], title.get().strip())
             core.save_override(ctx, level, ["Description" + lang], desc.get("1.0", "end-1c").strip())

@@ -54,8 +54,23 @@ Remove-Item "$env:USERPROFILE\Documents\AutoSubtitlesResolve" -Recurse
 ### Create subtitles
 
 **Workspace > Scripts > Auto Subtitles.** A small window shows the progress (model download on the first run,
-then transcription); when it closes, the subtitles are on the **Subtitles** track. Running it again replaces
-the titles on that track.
+then transcription); when it closes, the subtitles are on the timeline. Running it again replaces them.
+
+**Place subtitles on** (AutoSubtitlesStyle, Transcription section):
+- **Text+ in one Fusion clip** (default) - ONE clip on the **Subtitles** video track from the timeline start (a black
+  host video made by the service, `<timeline>.subtitles.mp4` in the episode's Subtitles folder, placed with
+  AppendToTimeline: no ripple insert, nothing built after the end). Its Fusion comp ignores the picture: transparent
+  Background, then per subtitle a Text+ with the plugin's style merged on top, shown only from its start to its end.
+  Exactly the old Text+ look; AutoSubtitlesStyle restyles every Text+ inside the clip.
+- **Subtitle track** - Resolve's own subtitle track **SubtitlesVideo**: one SRT import. The look is the track style,
+  set by hand (Resolve's scripting API can't reach it), so it differs from Text+. SmmPublisher burns an enabled
+  subtitle track into the render.
+- **Text+ titles one by one** - one Text+ title per subtitle (the old way; inserting many titles crashed Resolve).
+
+Before placing (and in AutoSubtitlesStyle on **Apply**) the settings are checked and the plugin's values applied
+where they differ: the project subtitle limits (max characters per line, max seconds per subtitle), the
+SubtitlesVideo track (created, named, switched on, unlocked) and the other mode's track is switched off (not deleted).
+Run AutoSubtitlesStyle once in the Template project to set the Template up the same way.
 
 No subtitles are placed while a clip lies on the **TextFillers** track (a text slide is on screen): a subtitle inside
 such a clip is dropped, one that overlaps it is cut at the clip's edge, and one cut in two keeps its longer part.
@@ -67,7 +82,9 @@ such a clip is dropped, one that overlaps it is cut at the clip's edge, and one 
 - **Style**: font, font style, size, text color, background box (color, opacity, padding X/Y, corner rounding),
   outline, vertical position. **Reset style to Kdenlive default** restores the default look.
 - **Transcription**: language (`auto` = detect), model (`tiny` ... `large-v3`), max characters per line,
-  max lines, max seconds per subtitle, UPPERCASE, SRT output root.
+  max lines, max seconds per subtitle, UPPERCASE, **Numbers as words** (off by default: `5` -> `пять`,
+  `2,5%` -> `две целых пять десятых процентов`, in the subtitle language; tokens like `3-х`, `COVID-19` stay;
+  needs `num2words`, installed by `install.ps1`), SRT output root.
 
 **Apply to subtitles** saves the settings and restyles every title on the **Subtitles** track at once; the next
 Auto Subtitles run uses them too. A single title can still be fine-tuned by hand in the Inspector.

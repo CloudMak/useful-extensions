@@ -1,6 +1,6 @@
 # VideoLocalizer (PipelineService module) - plugin-composer of Workflow Translate (Notion "Workflow Translate",
 # "Plugins" -> VideoLocalizer). Run on the episode's main timeline (Timeline_Ru); it builds Timeline_<Lang>:
-#   - title / description / tags are translated and saved in SourceOrEpisodeSettings (Title<Lang>, ...);
+#   - title / description / tags are translated and saved in the episode's localization (ChannelMetadata);
 #   - the Cutlist is synced with the SourceFragments track;
 #   - every clip of every track is copied left to right, except VideoFillers, Subtitles, Cover (not copied), the
 #     old SourceFragmentsTranslation dubs and SourceFragments clips covered by a ReconstructedFragments clip;
@@ -104,11 +104,24 @@ def gaps(spans, start, end):
     return [(s, e) for s, e in out if e > s]
 
 
-def video_fillers(ctx, media, titles, t0, fps, warnings):
+def shared_fillers():
+    """[(path, seconds)] of _Shared/Fillers, longest first (fallback for VideoFillers pieces Resolve refuses)."""
+    try:
+        vf = plugin_module("VideoFiller", "video_filler")
+        return sorted(((os.path.normpath(p), "%.3f" % d) for p, d in vf.list_fillers()), key=lambda x: -float(x[1]))
+    except Exception:
+        core.log_error("shared fillers")
+        return []
+
+
+def video_fillers(ctx, media, titles, t0, fps, warnings, main_timeline=""):
     """VideoFiller's code fills the new timeline from its start to its last clip wherever the picture tracks
     (SourceFragments, ReconstructedFragments, TextFillers) are empty; VideoFiller's own settings (piece length N,
-    part of a filler) are used. Returns media rows for the VideoFillers track (picture only)."""
+    part of a filler) are used. Holes that got Pexels content on the main timeline get the same downloaded content
+    again, fitted to the new length (no new search or download); the rest gets shared fillers.
+    Returns media rows for the VideoFillers track (picture only)."""
     vf = plugin_module("VideoFiller", "video_filler")
+    px = plugin_module("VideoFiller", "pexels_filler")
     spans, end = [], t0
     for m in media:
         s = int(m[5])
@@ -123,16 +136,38 @@ def video_fillers(ctx, media, titles, t0, fps, warnings):
     holes = gaps(spans, t0, end)
     if not holes:
         return []
+    rows = []
+    try:
+        prow, covered = px.localized_rows(ctx, main_timeline, holes, fps)
+    except Exception as e:
+        core.log_error("pexels re-use")
+        warnings.append("Pexels content of %s was not re-used (%s)." % (main_timeline, e))
+        prow, covered = [], []
+    # Only pieces whose file really exists count as covered; whatever they leave empty gets shared fillers.
+    covered = []
+    for path, src, at, frames in prow:
+        path = os.path.normpath(path)
+        if not os.path.isfile(path):
+            warnings.append("Pexels piece is missing (%s) - a shared filler is used there." % os.path.basename(path))
+            continue
+        rows.append(("1", "VideoFillers", path, src, "%.4f" % (float(src) + frames / fps), at, "", "", ""))
+        covered.append((int(at), int(at) + int(frames)))
+    holes = [part for s, e in holes for part in gaps(covered, s, e)]
+    if not holes:
+        return rows
     fillers = vf.list_fillers()
     if not fillers:
         warnings.append("No video files in %s - the empty places got no fillers." % vf.fillers_dir())
-        return []
+        return rows
     cfg = core.plugin_config(vf.PLUGIN, vf.DEFAULTS, ctx)
-    rows = []
+    dur = dict(fillers)
     for s, e in holes:
         for path, src, at, frames in vf.plan(fillers, s, e, fps, float(cfg["clip_seconds"]), cfg["segment"]):
-            rows.append(("1", "VideoFillers", path, src, "%.4f" % (float(src) + frames / fps), at, "", "", ""))
-    return rows
+            # keep a few frames off the file's end: a range touching the very end is refused by Resolve
+            src = "%.4f" % max(0.0, min(float(src), dur.get(path, 0) - frames / fps - 3.0 / fps))
+            rows.append(("1", "VideoFillers", os.path.normpath(path), src, "%.4f" % (float(src) + frames / fps), at,
+                         "", "", ""))
+    return sorted(rows, key=lambda r: int(r[5]))  # in time order: the Lua script lays them back to back
 
 
 def wrap_text(text, width):
@@ -375,7 +410,7 @@ def build_plan(ctx, lang, items, fps, t0, voice, progress, cfg):
                        x["start"], wrap_text(text, width) if text else x["text"]))
 
     # 9b. VideoFillers: wherever SourceFragments, ReconstructedFragments and TextFillers have no clip
-    filler_rows = video_fillers(ctxl, media, titles, t0, fps, warnings)
+    filler_rows = video_fillers(ctxl, media, titles, t0, fps, warnings, ctx.get("timeline") or "")
     media += filler_rows
 
     # 10. subtitles (seconds of the timeline, from its start frame t0 = the first frame the plan uses)
@@ -402,7 +437,10 @@ def build_plan(ctx, lang, items, fps, t0, voice, progress, cfg):
 
     values = {
         "n": "Timeline_" + lang,
-        "m": core.records(media),
+        # Resolve can't import a path with "..\" in it (Pexels re-use keeps such relative parts): normalize all.
+        "m": core.records([r[:2] + (os.path.normpath(r[2]),) + tuple(r[3:]) for r in media]),
+        # Shared fillers the Lua script uses when a VideoFillers piece can't be placed (the place must not stay empty).
+        "f": core.records(shared_fillers()),
         "l": core.records(titles),
         "c": core.records([(int(round(s * fps)), int(round(e * fps)), t) for s, e, t in cues]),
         "s": subs.style_string(scfg["style"]),
@@ -555,5 +593,12 @@ def handle(svc, kind, parts):
         ctx = dict(core.context(parts[2], "Timeline_" + lang), lang=lang)
         for step in ("NarratorVoice", "Subtitles", "Cover", "Localized"):
             core.mark_step(ctx, step, lang=lang)
+        # localized is written only by VideoLocalizer; it also made the cover and the subtitles of Timeline_<lang>,
+        # so it sets coverCreated / subtitlesCreated too (besides YoutubeCover / AutoSubtitles).
+        fields = {"localized": True, "coverCreated": True}
+        srt = "Subtitles/Timeline_%s.srt" % lang
+        if ctx.get("folder") and os.path.isfile(os.path.join(ctx["folder"], *srt.split("/"))):
+            fields.update(subtitlesCreated=True, subtitlesFile=srt)
+        core.set_localization(ctx, lang, **fields)
         if len(parts) > 5 and parts[5]:
             svc.show_message(TITLE, "Timeline_%s is ready.\n%s" % (lang, parts[5]), error=False)

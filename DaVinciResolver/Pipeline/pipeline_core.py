@@ -1,5 +1,5 @@
 # Pipeline core - shared library of all DaVinci Resolve pipeline plugins (one PipelineService process).
-# Paths (the only place with OS-specific locations), the settings hierarchy, ProjectIndex, Status, Usage,
+# Paths (the only place with OS-specific locations), the settings hierarchy, ChannelMetadata, Status, Usage,
 # Cutlist, the Lua <-> service marker protocol, UI helpers and the OpenAI text helper.
 # Docs: Notion "Production Pipeline" (Files and Folders, Settings, Cutlist, Plugins).
 import copy, ctypes, datetime, glob, json, os, re, shutil, sys, threading, time, traceback, urllib.error, urllib.request, wave
@@ -83,7 +83,7 @@ def write_json(path, data):
 
 
 # ---------------------------------------------------------------- settings hierarchy
-# BasePluginDefaultSettings -> GeneralSettings -> ChannelSettings -> SourceOrEpisodeSettings.
+# BasePluginDefaultSettings -> GeneralSettings -> channelSettings -> source / episode node (ChannelMetadata.json).
 # A level stores only what it changes; a lower value replaces the upper one whole; "" / [] / None = not set.
 
 BASE_FILE = "BasePluginDefaultSettings.json"
@@ -97,6 +97,7 @@ PIPELINE_DEFAULTS = {
     "TrackNames": {
         "Video": ["TextFillers", "VideoFillers", "Source", "SourceFragments", "ReconstructedFragments", "Labels", "Cover", "Subtitles"],
         "Audio": ["Source", "SourceFragments", "ReconstructedFragments", "SourceFragmentsTranslation", "NarratorVoice", "BgSound"],
+        "Subtitle": ["SubtitlesVideo"],  # Resolve's own subtitle track (AutoSubtitles "Subtitle track" mode)
     },
     "VoicePerLanguage": {"Ru": "Мака", "En": "", "Vn": "Giọng Nam Doanh Nghiệp (SG)"},
     "LoudnessTarget": -14,
@@ -155,21 +156,27 @@ def channel_dir(channel):
     return os.path.join(channels_root(), "Channel_" + channel)
 
 
-def channel_file(channel):
-    return os.path.join(channel_dir(channel), "_Settings", "ChannelSettings.json")
-
-
 def publish_token_file(channel, lang):
     """YouTube channel + OAuth token of one language (the channel folder is local, not synced)."""
     return os.path.join(channel_dir(channel), "_Settings", "Publish", lang + ".json")
 
 
+# Settings levels: GeneralSettings is a file; the channel level is ChannelMetadata.json -> channelSettings; the source /
+# episode level is that project's node in ChannelMetadata.json (Title/Description/Tags<Lang> live in its localizations).
+# A level is named by a string: a file path, "meta://channel/<channel>" or "meta://item/<folder relative to the root>".
+
+def channel_file(channel):
+    """Settings level of the channel (ChannelMetadata.json -> channelSettings)."""
+    return "meta://channel/" + channel
+
+
 def item_file(folder):
-    return os.path.join(folder, "_Settings", "SourceOrEpisodeSettings.json")
+    """Settings level of a source / episode (its node in ChannelMetadata.json)."""
+    return "meta://item/" + to_rel(folder)
 
 
 def level_files(ctx=None):
-    """Settings files from the top (general) to the most specific level of the context."""
+    """Settings levels from the top (general) to the most specific level of the context."""
     files = [general_file()]
     if ctx and ctx.get("channel"):
         files.append(channel_file(ctx["channel"]))
@@ -178,10 +185,27 @@ def level_files(ctx=None):
     return files
 
 
+def read_level(level):
+    if level.startswith("meta://channel/"):
+        return copy.deepcopy(load_meta(level[15:]).get("channelSettings") or {})
+    if level.startswith("meta://item/"):
+        return item_settings(to_abs(level[12:]))
+    return read_json(level)
+
+
+def write_level(level, data):
+    if level.startswith("meta://channel/"):
+        update_meta(level[15:], lambda m: m.__setitem__("channelSettings", data))
+    elif level.startswith("meta://item/"):
+        set_item_settings(to_abs(level[12:]), data)
+    else:
+        write_json(level, data)
+
+
 def settings(ctx=None):
     cfg = base_settings()
     for f in level_files(ctx):
-        cfg = deep_merge(cfg, read_json(f))
+        cfg = deep_merge(cfg, read_level(f))
     return cfg
 
 
@@ -194,8 +218,8 @@ def get_path(d, keys, default=None):
 
 
 def save_setting(level_path, keys, value, inherited=None):
-    """Writes keys=value into one level file; drops it there when it equals the inherited value."""
-    data = read_json(level_path)
+    """Writes keys=value into one level; drops it there when it equals the inherited value."""
+    data = read_level(level_path)
     node = data
     for k in keys[:-1]:
         node = node.setdefault(k, {})
@@ -203,7 +227,7 @@ def save_setting(level_path, keys, value, inherited=None):
         node.pop(keys[-1], None)
     else:
         node[keys[-1]] = value
-    write_json(level_path, data)
+    write_level(level_path, data)
 
 
 def inherited_value(ctx, level_path, keys):
@@ -212,7 +236,7 @@ def inherited_value(ctx, level_path, keys):
     for f in level_files(ctx):
         if os.path.normcase(f) == os.path.normcase(level_path):
             break
-        cfg = deep_merge(cfg, read_json(f))
+        cfg = deep_merge(cfg, read_level(f))
     return get_path(cfg, keys)
 
 
@@ -345,27 +369,356 @@ def resolve_project_name(channel, folder_name):
     return f"{channel}_{folder_name}" if channel else folder_name
 
 
-# ---------------------------------------------------------------- ProjectIndex: Resolve project -> folder
+# ---------------------------------------------------------------- ChannelMetadata.json (one per channel)
+# Notion "ChannelMetadata". Replaces ChannelSettings.json, SourceOrEpisodeSettings.json, Publish.json and ProjectIndex.json:
+# {
+#   "version": 1, "resolveFolder": "Channel_X",
+#   "channelSettings": { ...what ChannelSettings.json held: TagsRu.., FragmentDisclamer, PublishSettings, plugin sections },
+#   "sources":  [ {id, location, resolveProject, title, created, settings{}} ],
+#   "episodes": [ {id, location, resolveProject, title, created, settings{},
+#                  localizations: {ru|en|vn: {localized, title, tags, description, coverCreated, subtitlesCreated,
+#                                             subtitlesFile, publishInfo: {youtube: {YouTubeVideoId, YouTubeUrl,
+#                                             YouTubeChannelId, YouTubeChannelTitle, PublishedAt, ThumbnailSet,
+#                                             ThumbnailError, MetadataUpdatedAt, SubtitlesUploaded, SubtitlesUploadedAt,
+#                                             CaptionId, PublicationHistory: [newest first]}}}}} ]
+# }
+# localized / coverCreated / subtitlesCreated+subtitlesFile / publishInfo.youtube are written only by VideoLocalizer /
+# YoutubeCover / AutoSubtitles / SmmPublisher. Common sources (_Sources) have the same file in _Sources (no channel).
+# location = folder relative to ChannelsProjectsRoot ("/"). Writes: one process at a time (lock file), atomic.
 
-def index_file():
-    return os.path.join(channels_root(), "_Settings", "ProjectIndex.json")
+META_FILE = "ChannelMetadata.json"
+LOC = {"Ru": "ru", "En": "en", "Vn": "vn"}
+CONTENT_KEYS = {"Title": "title", "Description": "description", "Tags": "tags"}
+
+
+def meta_file(channel):
+    return os.path.join(channel_dir(channel) if channel else common_sources_dir(), META_FILE)
+
+
+def new_meta():
+    return {"version": 1, "resolveFolder": "", "channelSettings": {}, "sources": [], "episodes": []}
+
+
+def new_localization():
+    return {"localized": False, "title": "", "tags": "", "description": "", "coverCreated": False,
+            "subtitlesCreated": False, "subtitlesFile": "", "publishInfo": {"youtube": {}}}
+
+
+class file_lock:
+    """Lock between processes (the service, SmmPublisher's form / upload processes): an exclusive lock file."""
+
+    def __init__(self, path, timeout=20.0):
+        self.lock, self.timeout, self.fd = path + ".lock", timeout, None
+
+    def __enter__(self):
+        start = time.time()
+        while True:
+            try:
+                self.fd = os.open(self.lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - os.path.getmtime(self.lock) > 60:  # left by a crashed process
+                        os.remove(self.lock)
+                        continue
+                except OSError:
+                    pass
+                if time.time() - start > self.timeout:
+                    raise RuntimeError("ChannelMetadata is locked: " + self.lock)
+                time.sleep(0.05)
+
+    def __exit__(self, *exc):
+        os.close(self.fd)
+        try:
+            os.remove(self.lock)
+        except OSError:
+            pass
+
+
+_META_LOCK = threading.RLock()
+
+
+def load_meta(channel):
+    """ChannelMetadata of a channel (None = common sources); the old per-project files are migrated on first use."""
+    path = meta_file(channel)
+    if not os.path.isfile(path) and (channel is None and os.path.isdir(common_sources_dir())
+                                     or channel and os.path.isdir(channel_dir(channel))):
+        migrate_channel(channel)
+    return deep_merge(new_meta(), read_json(path))
+
+
+def update_meta(channel, fn):
+    """fn(meta) changes the metadata in place; read-modify-write under the lock."""
+    path = meta_file(channel)
+    with _META_LOCK:
+        if not os.path.isfile(path):
+            load_meta(channel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with file_lock(path):
+            data = deep_merge(new_meta(), read_json(path))
+            result = fn(data)
+            write_json(path, data)
+    return result
+
+
+def channel_of(folder):
+    """Channel a source / episode folder belongs to (None = common source)."""
+    rel = to_rel(folder)
+    m = re.match(r"^Channel_([^/]+)/", rel)
+    return m.group(1) if m else None
+
+
+def project_kind(folder):
+    rel = to_rel(folder)
+    return "Episode" if "/Episodes/" in rel else "Source"
+
+
+def find_node(meta, folder):
+    rel = to_rel(folder)
+    for kind in ("episodes", "sources"):
+        for node in meta.get(kind) or []:
+            if node.get("location") == rel:
+                return kind, node
+    return None, None
+
+
+def ensure_node(meta, folder, kind=None):
+    """Node of a source / episode folder in meta (created when missing)."""
+    _, node = find_node(meta, folder)
+    if node:
+        return node
+    kind = kind or project_kind(folder)
+    created = datetime.datetime.now().isoformat(timespec="seconds")
+    node = {"id": os.path.basename(folder.rstrip("\\/")), "location": to_rel(folder), "resolveProject": "",
+            "title": "", "created": created, "settings": {}}
+    if kind == "Episode":
+        node["localizations"] = {LOC[l]: new_localization() for l in LANGS}
+        meta.setdefault("episodes", []).append(node)
+    else:
+        meta.setdefault("sources", []).append(node)
+    return node
+
+
+def update_episode(channel, episode_id, **fields):
+    """Sets fields of an episode node (title, markedForDeletion, ...) by its id; None removes the field."""
+    def apply(meta):
+        for node in meta.get("episodes") or []:
+            if node.get("id") == episode_id:
+                for k, v in fields.items():
+                    if v is None:
+                        node.pop(k, None)
+                    else:
+                        node[k] = v
+                return
+        raise KeyError("Episode %s is not in ChannelMetadata of %s" % (episode_id, channel))
+    update_meta(channel, apply)
+
+
+def localization(node, lang):
+    locs = node.setdefault("localizations", {})
+    loc = locs.setdefault(LOC.get(lang, lang.lower()), new_localization())
+    for k, v in new_localization().items():
+        loc.setdefault(k, copy.deepcopy(v))
+    return loc
+
+
+def item_settings(folder):
+    """Settings level of a source / episode: its settings{} + Title/Description/Tags<Lang> from its localizations
+    (a source has one title: TitleRu)."""
+    _, node = find_node(load_meta(channel_of(folder)), folder)
+    if not node:
+        return {}
+    data = copy.deepcopy(node.get("settings") or {})
+    if "localizations" in node:
+        for lang in LANGS:
+            loc = localization(node, lang)
+            for key, field in CONTENT_KEYS.items():
+                if is_set(loc.get(field)):
+                    data[key + lang] = loc[field]
+    elif is_set(node.get("title")):
+        data["TitleRu"] = node["title"]
+    return data
+
+
+def set_item_settings(folder, data):
+    def apply(meta):
+        node = ensure_node(meta, folder)
+        rest = {}
+        for k, v in data.items():
+            m = re.fullmatch(r"(Title|Description|Tags)(Ru|En|Vn)", k)
+            if m and "localizations" in node:
+                continue
+            if k == "TitleRu" and "localizations" not in node:
+                continue
+            rest[k] = v
+        if "localizations" in node:
+            old_ru = localization(node, "Ru").get("title", "")
+            for lang in LANGS:
+                loc = localization(node, lang)
+                for key, field in CONTENT_KEYS.items():
+                    loc[field] = data.get(key + lang, "")
+            # the episode title follows TitleRu unless it was renamed in ChannelManager (then it differs from TitleRu)
+            if not node.get("title") or node.get("title") == old_ru:
+                node["title"] = localization(node, "Ru").get("title", "") or node.get("title", "")
+        else:
+            node["title"] = data.get("TitleRu", "")
+        node["settings"] = rest
+    update_meta(channel_of(folder), apply)
 
 
 def index_add(resolve_project, kind, channel, folder):
-    data = read_json(index_file())
-    data[resolve_project] = {"Kind": kind, "Channel": channel or None, "Folder": to_rel(folder),
-                             "Created": datetime.datetime.now().isoformat(timespec="seconds")}
-    write_json(index_file(), data)
+    """Registers a project made by a constructor: channel -> resolveFolder; source / episode -> its node."""
+    if kind == "Channel":
+        update_meta(channel, lambda m: m.__setitem__("resolveFolder", resolve_project))
+        return
+
+    def apply(meta):
+        node = ensure_node(meta, folder, kind)
+        node["resolveProject"] = resolve_project
+    update_meta(channel if kind == "Episode" else channel_of(folder), apply)
+
+
+def all_metas():
+    """[(channel, meta)] of every channel + the common sources (channel None)."""
+    out = [(ch, load_meta(ch)) for ch in list_channels()]
+    if os.path.isdir(common_sources_dir()):
+        out.append((None, load_meta(None)))
+    return out
+
+
+def project_index():
+    """Resolve project -> {Kind, Channel, Folder, Created} for every source / episode (what ProjectIndex.json held)."""
+    out = {}
+    for channel, meta in all_metas():
+        if channel and meta.get("resolveFolder"):
+            out[meta["resolveFolder"]] = {"Kind": "Channel", "Channel": channel, "Folder": to_rel(channel_dir(channel)),
+                                          "Created": ""}
+        for kind, key in (("Source", "sources"), ("Episode", "episodes")):
+            for node in meta.get(key) or []:
+                if node.get("resolveProject"):
+                    out[node["resolveProject"]] = {"Kind": kind, "Channel": channel, "Folder": node.get("location", ""),
+                                                   "Created": node.get("created", "")}
+    return out
 
 
 def context(resolve_project, timeline=""):
     """What the current Resolve project is: {kind, channel, folder, lang, project, timeline}; kind None = not ours."""
-    entry = read_json(index_file()).get(resolve_project or "")
+    entry = project_index().get(resolve_project or "") if resolve_project else None
     ctx = {"project": resolve_project, "timeline": timeline, "kind": None, "channel": None, "folder": None}
-    if entry:
+    if entry and entry["Kind"] != "Channel":
         ctx.update(kind=entry.get("Kind"), channel=entry.get("Channel"), folder=to_abs(entry.get("Folder", "")))
     ctx["lang"] = timeline_language(timeline, ctx)
     return ctx
+
+
+def episode_context(channel, node, lang=None):
+    """Context of an episode node (for ChannelManager), as if its project were open on Timeline_<lang>."""
+    lang = lang or "Ru"
+    return {"project": node.get("resolveProject", ""), "timeline": "Timeline_" + lang, "kind": "Episode",
+            "channel": channel, "folder": to_abs(node.get("location", "")), "lang": lang}
+
+
+def get_localization(ctx, lang=None):
+    if not ctx or ctx.get("kind") != "Episode":
+        return {}
+    _, node = find_node(load_meta(ctx["channel"]), ctx["folder"])
+    return copy.deepcopy(localization(node, lang or ctx.get("lang") or "Ru")) if node else {}
+
+
+def set_localization(ctx, lang=None, **fields):
+    """Writes fields of one language of the episode (localized / coverCreated / subtitlesCreated / subtitlesFile ...)."""
+    if not ctx or ctx.get("kind") != "Episode":
+        return
+
+    def apply(meta):
+        localization(ensure_node(meta, ctx["folder"], "Episode"), lang or ctx.get("lang") or "Ru").update(fields)
+    update_meta(ctx["channel"], apply)
+
+
+# ---------------------------------------------------------------- migration of the old per-project files
+
+OLD_ITEM_FILE = os.path.join("_Settings", "SourceOrEpisodeSettings.json")
+
+
+def _backup(path):
+    """The old file is kept as <name>.bak (the user asked for a backup) and so removed from use."""
+    if os.path.isfile(path):
+        bak = path + ".bak"
+        if os.path.exists(bak):
+            bak = path + time.strftime(".%Y%m%d%H%M%S.bak")
+        os.replace(path, bak)
+
+
+def migrate_channel(channel):
+    """Builds ChannelMetadata.json of a channel (None = common sources) from ChannelSettings.json, ProjectIndex.json,
+    SourceOrEpisodeSettings.json, Publish.json and Status.json; the old files are renamed to .bak."""
+    path = meta_file(channel)
+    with _META_LOCK:
+        if os.path.isfile(path):
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with file_lock(path):
+            if os.path.isfile(path):
+                return
+            meta, old_files = new_meta(), []
+            index = read_json(os.path.join(channels_root(), "_Settings", "ProjectIndex.json"))
+            by_folder = {v.get("Folder"): (k, v) for k, v in index.items() if isinstance(v, dict)}
+            if channel:
+                old = os.path.join(channel_dir(channel), "_Settings", "ChannelSettings.json")
+                meta["channelSettings"] = read_json(old)
+                old_files.append(old)
+                for name, v in index.items():
+                    if isinstance(v, dict) and v.get("Kind") == "Channel" and v.get("Channel") == channel:
+                        meta["resolveFolder"] = name
+            folders = [(os.path.join(sources_dir(channel), n), "Source") for n in source_folders(channel)]
+            if channel:
+                folders += [(os.path.join(channel_dir(channel), "Episodes", n), "Episode") for n in episode_folders(channel)]
+            for folder, kind in folders:
+                node = ensure_node(meta, folder, kind)
+                rel = to_rel(folder)
+                if rel in by_folder:
+                    node["resolveProject"] = by_folder[rel][0]
+                    node["created"] = by_folder[rel][1].get("Created") or node["created"]
+                else:
+                    node["resolveProject"] = resolve_project_name(channel, os.path.basename(folder))
+                    node["created"] = datetime.datetime.fromtimestamp(os.path.getctime(folder)).isoformat(timespec="seconds")
+                item = os.path.join(folder, OLD_ITEM_FILE)
+                data = read_json(item)
+                old_files.append(item)
+                rest = {k: v for k, v in data.items()
+                        if not re.fullmatch(r"(Title|Description|Tags)(Ru|En|Vn)", k)}
+                node["settings"] = rest
+                if kind == "Source":
+                    node["title"] = data.get("TitleRu", "")
+                    continue
+                status = read_json(os.path.join(folder, "_Settings", "Status.json"))
+                publish = read_json(os.path.join(folder, "Publish.json"))
+                old_files.append(os.path.join(folder, "Publish.json"))
+                for lang in LANGS:
+                    loc = localization(node, lang)
+                    for key, field in CONTENT_KEYS.items():
+                        loc[field] = data.get(key + lang, "")
+                    st = status.get(lang) or {}
+                    steps = st.get("Steps") or {}
+                    loc["coverCreated"] = bool((steps.get("Cover") or {}).get("Done"))
+                    loc["subtitlesCreated"] = bool((steps.get("Subtitles") or {}).get("Done"))
+                    loc["localized"] = bool((steps.get("Localized") or {}).get("Done"))
+                    srt = os.path.join(folder, "Subtitles", (st.get("Timeline") or "Timeline_" + lang) + ".srt")
+                    if os.path.isfile(srt):
+                        loc["subtitlesFile"] = "Subtitles/" + os.path.basename(srt)
+                    pub = publish.get(lang) or {k: st[k] for k in ("YouTubeVideoId", "YouTubeUrl", "PublishedAt",
+                                                                    "ThumbnailSet", "ThumbnailError") if k in st}
+                    if pub:
+                        pub = dict(pub)
+                        history = pub.pop("Publications", None) or []
+                        pub["PublicationHistory"] = list(reversed(history))  # newest first
+                        pub.setdefault("SubtitlesUploaded", False)
+                        loc["publishInfo"] = {"youtube": pub}
+                node["title"] = localization(node, "Ru").get("title", "")
+            write_json(path, meta)
+        for f in old_files:
+            _backup(f)
+        log("ChannelMetadata migrated: %s" % path)
 
 
 def translation_note(ctx, lang):
@@ -444,48 +797,62 @@ def read_status(ctx, lang=None):
     return data.get(lang or ctx.get("lang") or "Ru", {})
 
 
-# ---------------------------------------------------------------- Publish.json (episode folder): where it went on YouTube
-# { "<Lang>": { YouTubeVideoId, YouTubeUrl, YouTubeChannelId, YouTubeChannelTitle, PublishedAt, ThumbnailSet,
-#               ThumbnailError, MetadataUpdatedAt, Publications: [ {VideoId, Url, ChannelId, ChannelTitle,
-#               PublishedAt, Title, DeletedAt?}, ... ] } }
+def migrate_all():
+    """Every channel + the common sources get ChannelMetadata.json; then ProjectIndex.json is kept only as .bak."""
+    try:
+        all_metas()
+        _backup(os.path.join(channels_root(), "_Settings", "ProjectIndex.json"))
+    except Exception:
+        log_error("ChannelMetadata migration")
 
-PUBLISH_FIELDS = ["YouTubeVideoId", "YouTubeUrl", "YouTubeChannelId", "YouTubeChannelTitle", "PublishedAt",
-                  "ThumbnailSet", "ThumbnailError", "MetadataUpdatedAt", "Publications"]
 
-
-def publish_file(folder):
-    return os.path.join(folder, "Publish.json")
+# ---------------------------------------------------------------- YouTube publication (ChannelMetadata, written by SmmPublisher)
+# episodes[].localizations.<lang>.publishInfo.youtube: YouTubeVideoId, YouTubeUrl, YouTubeChannelId, YouTubeChannelTitle,
+# PublishedAt, ThumbnailSet, ThumbnailError, MetadataUpdatedAt, SubtitlesUploaded, SubtitlesUploadedAt, CaptionId,
+# PublicationHistory: [ {VideoId, Url, ChannelId, ChannelTitle, PublishedAt, Title, Tags, Description, DeletedAt?} ]
+# - the first element is the latest upload (newest first).
 
 
 def read_publish(ctx, lang=None):
-    """Publication of one language; episodes published before Publish.json existed are read from Status.json."""
-    if not ctx or ctx.get("kind") != "Episode":
-        return {}
-    lang = lang or ctx.get("lang") or "Ru"
-    entry = read_json(publish_file(ctx["folder"])).get(lang)
-    if entry:
-        return entry
-    old = read_json(status_file(ctx["folder"])).get(lang) or {}
-    return {k: old[k] for k in PUBLISH_FIELDS if is_set(old.get(k)) or isinstance(old.get(k), bool)}
+    """YouTube publication of one language of the episode (ChannelMetadata)."""
+    return copy.deepcopy(get_localization(ctx, lang).get("publishInfo", {}).get("youtube") or {})
 
 
 def update_publish(ctx, lang=None, **fields):
     if not ctx or ctx.get("kind") != "Episode":
         return
-    lang = lang or ctx.get("lang") or "Ru"
-    with _FILE_LOCK:
-        path = publish_file(ctx["folder"])
-        data = read_json(path)
-        if lang not in data:  # first write: carry over what an older version kept in Status.json
-            data[lang] = read_publish(ctx, lang)
-        data[lang].update(fields)
-        write_json(path, data)
+
+    def apply(meta):
+        loc = localization(ensure_node(meta, ctx["folder"], "Episode"), lang or ctx.get("lang") or "Ru")
+        loc.setdefault("publishInfo", {}).setdefault("youtube", {}).update(fields)
+    update_meta(ctx["channel"], apply)
+
+
+# USD per 1M tokens (input, output) - OpenAI's list prices; Pipeline.OpenAiPrices overrides / adds models.
+OPENAI_PRICES = {"gpt-4.1": (2.0, 8.0), "gpt-4.1-mini": (0.4, 1.6), "gpt-4.1-nano": (0.1, 0.4),
+                 "gpt-4o": (2.5, 10.0), "gpt-4o-mini": (0.15, 0.6)}
+
+
+def openai_usd(model, units, ctx=None):
+    """Price of one OpenAI call from its tokens (None when the model's price is unknown)."""
+    prices = dict(OPENAI_PRICES)
+    try:
+        prices.update({k: tuple(v) for k, v in (pipeline(ctx).get("OpenAiPrices") or {}).items()})
+    except Exception:
+        pass
+    p = prices.get(model) or next((v for k, v in prices.items() if str(model).startswith(k + "-20")), None)
+    if not p or not isinstance(units, dict):
+        return None
+    return round((units.get("input_tokens", 0) * p[0] + units.get("output_tokens", 0) * p[1]) / 1e6, 6)
 
 
 def add_usage(ctx, plugin, service, model="", units=None, usd=None, lang=None):
-    """One paid call: date, plugin, service (OpenAI / HeyGen / Fish), model, units, USD."""
+    """One paid call: date, plugin, service (OpenAI / HeyGen / Fish), model, units, USD
+    (OpenAI calls without a price get it from their tokens)."""
     if not ctx or ctx.get("kind") != "Episode":
         return
+    if usd is None and service == "OpenAI":
+        usd = openai_usd(model, units, ctx)
     with _FILE_LOCK:
         path = usage_file(ctx["folder"])
         data = read_json(path, {"Calls": [], "Total": {}})

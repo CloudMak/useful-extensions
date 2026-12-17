@@ -5,9 +5,9 @@
 # name. Lua renders (9:16 timeline), then logs PUBLISH_DONE <video> (or PUBLISH_FAIL <error>); the module normalizes
 # the loudness to Pipeline.LoudnessTarget (-14 LUFS), grabs the first frame as the thumbnail and starts the uploader
 # (smm_publisher.py upload, progress window), which writes YouTubeVideoId / link / channel / date into the episode's
-# Publish.json (and the Published step into Status.json).
-# In a pipeline episode: title, description, tags come from SourceOrEpisodeSettings for the language of the active
-# timeline; the YouTube channel from ChannelSettings (Channel_<name>\_Settings\Publish\<Lang>.json).
+# localization in ChannelMetadata.json (and the Published step into Status.json).
+# In a pipeline episode: title, description, tags come from the episode's localization in ChannelMetadata.json for
+# the language of the active timeline; the YouTube channel from Channel_<name>\_Settings\Publish\<Lang>.json.
 # Before the render: the free Resolve can't render VP9 / AV1 sources ("Error decoding full resolution media"), so the
 # episode's Cutlist fragments whose source is not H.264 are exported into NEW files Fragments\<ClipId>.mp4 (H.264);
 # the answer lists them and Lua swaps the video of those clips on SourceFragments before rendering.
@@ -59,7 +59,7 @@ def course_name(src, lang):
     """Name of the course a non-YouTube source file belongs to: CourseName / Title<Lang> of its source folder,
     else the folder name (S001_some_course -> 'some course')."""
     folder = os.path.dirname(src)
-    cfg = core.read_json(core.item_file(folder))
+    cfg = core.read_level(core.item_file(folder))
     name = cfg.get("CourseName") or cfg.get("Title" + lang) or cfg.get("TitleRu")
     if not name:
         name = re.sub(r"^C?S\d{3}_", "", os.path.basename(folder)).replace("_", " ")
@@ -92,12 +92,31 @@ def source_references(ctx, lang):
     return refs
 
 
+def stock_credits(ctx, lang):
+    """'Фото/видео: Pixabay — a, b; Pexels — c' for the stock photos / videos VideoFiller put on this timeline."""
+    try:
+        import importlib
+        d = core.Paths.plugin_dir("VideoFiller")
+        if os.path.isdir(d) and d not in sys.path:
+            sys.path.insert(0, d)
+        return importlib.import_module("pexels_filler").credits(ctx, ctx.get("timeline") or "", lang)
+    except Exception:
+        core.log_error("stock credits")
+        return ""
+
+
+def subtitles_path(ctx, lang):
+    rel = core.get_localization(ctx, lang).get("subtitlesFile") or ""
+    path = os.path.join(ctx["folder"], *rel.split("/")) if rel and ctx.get("folder") else ""
+    return path if path and os.path.isfile(path) else ""
+
+
 def pipeline_state(ctx, cover_title):
     """Form prefill for an episode: texts of the timeline's language, its YouTube channel, publish status."""
     if ctx.get("kind") not in ("Source", "Episode") or not ctx.get("channel"):  # a common source has no channel
         return {}
     cfg, lang = core.settings(ctx), ctx["lang"]
-    st = core.read_publish(ctx, lang)  # <episode folder>\Publish.json
+    st = core.read_publish(ctx, lang)  # ChannelMetadata.json -> localizations.<lang>.publishInfo.youtube
     return {"pipeline": {
         "lang": lang, "language": core.LANG_CODES.get(lang, ""),
         "title": cfg.get("Title" + lang) or cover_title, "description": cfg.get("Description" + lang, ""),
@@ -108,8 +127,14 @@ def pipeline_state(ctx, cover_title):
         "published_channel_id": st.get("YouTubeChannelId", ""), "published_channel_title": st.get("YouTubeChannelTitle", ""),
         "published_at": st.get("PublishedAt", ""),
         "cover_file": os.path.join(core.episode_subdir(ctx, "Renders") or "", safe_name(ctx["timeline"]) + "_cover.jpg"),
+        # cover saved by YoutubeCover ('Save existing cover to file') -> 'Set cover only' in the form
+        "saved_cover_file": os.path.join(core.episode_subdir(ctx, "Covers") or "",
+                                         core.safe_name(ctx["timeline"] or "Timeline") + "_cover.png"),
         "languages": cfg.get("PublishSettings", {}).get("Languages", []),
         "source_refs": source_references(ctx, lang),  # the form adds them to the description when ticked
+        # SRT of this language (AutoSubtitles: subtitlesFile) -> 'Upload subtitles' in the form
+        "subtitles_file": subtitles_path(ctx, lang), "subtitles_uploaded": bool(st.get("SubtitlesUploaded")),
+        "stock_credits": stock_credits(ctx, lang),      # authors of the stock photos / videos (VideoFiller)
     }}
 
 
@@ -167,8 +192,50 @@ def renderable_fragments(ctx):
     return rows
 
 
-def handle_request(req_id, project, timeline, cover_title, has_cover=None):
-    """has_cover: True / False from the Lua script (clip on the Cover track at the first frame), None = unknown."""
+PHOTO_CLIP_RE = re.compile(r"^(.*)_(\d+)x(\d+)_([\d.]+)s(?:_(zoom_out|pan|none))?\.mp4$", re.I)
+
+
+def fixed_photo_clips(paths):
+    """Old VideoFiller photo clips on the timeline (full-range yuvj420p with B-frames, cut to the exact length - the
+    free Resolve fails to render them) -> [(old, new)]: a fixed copy is made from the same photo with VideoFiller's
+    current encoder (new file <...>_r2.mp4; the old clip and the photo are not changed)."""
+    if not paths:
+        return []
+    import importlib
+    d = core.Paths.plugin_dir("VideoFiller")
+    if d not in sys.path:
+        sys.path.insert(0, d)
+    pf = importlib.import_module("pexels_filler")
+    probe = core.find_ffmpeg("ffprobe")
+    rows = []
+    for old in paths:
+        m = PHOTO_CLIP_RE.match(os.path.basename(old))
+        if not m or not os.path.isfile(old):
+            continue
+        stem, w, h, secs, motion = m.group(1), int(m.group(2)), int(m.group(3)), float(m.group(4)), m.group(5)
+        photo = next((os.path.join(os.path.dirname(old), stem + ext) for ext in (".jpg", ".jpeg", ".png", ".webp")
+                      if os.path.isfile(os.path.join(os.path.dirname(old), stem + ext))), None)
+        if not photo:
+            core.log("SmmPublisher: no photo for " + old)
+            continue
+        fps = 25.0
+        if probe:
+            r = core.run_hidden([probe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate",
+                                 "-of", "csv=p=0", old], capture_output=True, text=True)
+            try:
+                a, _, b = (r.stdout or "").strip().partition("/")
+                fps = float(a) / float(b or 1)
+            except (ValueError, ZeroDivisionError):
+                pass
+        new = pf.photo_clip(photo, secs, fps, w, h, motion or "zoom_in")
+        rows.append((old, new))
+        core.log("SmmPublisher fixed photo clip %s -> %s" % (old, new))
+    return rows
+
+
+def handle_request(req_id, project, timeline, cover_title, has_cover=None, photo_clips=None):
+    """has_cover: True / False from the Lua script (clip on the Cover track at the first frame), None = unknown.
+    photo_clips: old VideoFiller photo clips on the timeline (fixed copies are made and swapped before the render)."""
     try:
         ctx = core.context(project, timeline)
         base = safe_name(timeline)
@@ -203,9 +270,17 @@ def handle_request(req_id, project, timeline, cover_title, has_cover=None):
             core.log("export fragments " + traceback.format_exc())
             message("Fragments with a non-H.264 source could not be exported, the render may fail:\n%s" % e)
             fragments = []
+        try:
+            fixed = fixed_photo_clips(photo_clips or [])
+        except Exception as e:
+            core.log("fix photo clips " + traceback.format_exc())
+            message("Old photo clips could not be fixed, the render may fail:\n%s" % e)
+            fixed = []
         values = {"d": work, "b": base}
         if fragments:
             values["k"] = core.records(fragments)
+        if fixed:
+            values["f"] = core.records(fixed)
         core.answer(req_id, values)
     except Exception:
         core.log("request " + traceback.format_exc())
@@ -292,11 +367,13 @@ def handle_done(req_id, video):
 
 
 def handle(svc, kind, parts):
-    # PUBLISH_REQ id project timeline cover_title has_cover(1|0) | PUBLISH_DONE id video | PUBLISH_FAIL id error
+    # PUBLISH_REQ id project timeline cover_title has_cover(1|0) old_photo_clips(enc;enc) | PUBLISH_DONE id video |
+    # PUBLISH_FAIL id error
     SVC["svc"] = svc
     if kind == "PUBLISH_REQ" and len(parts) >= 4:
+        clips = [core.decode(p) for p in (parts[6].strip() if len(parts) > 6 else "").split(";") if p]
         args = (parts[1], parts[2] or "Untitled Project", parts[3] or "Timeline", parts[4] if len(parts) > 4 else "",
-                parts[5].strip() != "0" if len(parts) > 5 else None)
+                parts[5].strip() != "0" if len(parts) > 5 else None, clips)
         threading.Thread(target=handle_request, args=args, daemon=True).start()
     elif kind == "PUBLISH_DONE" and len(parts) >= 3:
         threading.Thread(target=handle_done, args=(parts[1], parts[2]), daemon=True).start()

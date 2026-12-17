@@ -1,8 +1,8 @@
 # CreateNewChannel - plugin-constructor (PipelineService module).
 # Window: channel name, languages, YouTube sign-in per language, channel tags per language, FragmentDisclamer.
-# OK -> Channel_<name>\ in Channels Project Folder with _Settings\ChannelSettings.json (only what differs from
+# OK -> Channel_<name>\ in Channels Project Folder with ChannelMetadata.json -> channelSettings (only what differs from
 # GeneralSettings) and _Settings\Publish\<Lang>.json (YouTube channel + token); the Lua script then creates the
-# channel folder in Resolve's Project Manager and reports CNCH_DONE -> ProjectIndex.json.
+# channel folder in Resolve's Project Manager and reports CNCH_DONE -> ChannelMetadata.json (resolveFolder).
 import os, shutil, threading
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -119,8 +119,6 @@ class ChannelWindow(tk.Toplevel):
         for lang in core.LANGS:
             core.save_override(ctx, level, ["Tags" + lang], self.tags[lang].get().strip())
         core.save_override(ctx, level, ["FragmentDisclamer"], self.disclaimer.get("1.0", "end-1c").strip())
-        if not os.path.isfile(level):
-            core.write_json(level, {})
         for lang, store in self.signed.items():
             dest = core.publish_token_file(name, lang)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -147,4 +145,5 @@ def handle(svc, kind, parts):
         ChannelWindow(svc, parts[1])
     elif kind == "CNCH_DONE" and len(parts) >= 4:
         core.index_add(parts[3], "Channel", parts[2], core.channel_dir(parts[2]))
-        svc.show_message(TITLE, f"Channel '{parts[2]}' created:\n{core.channel_dir(parts[2])}", error=False)
+        svc.show_message(TITLE, f"Channel '{parts[2]}' created:\n{core.channel_dir(parts[2])}\n\n"
+                                "Next: open the Template project and run CreateNewSource.", error=False)

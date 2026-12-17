@@ -6,6 +6,8 @@
 -- queue whose names carry the percent-encoded title and style (read with MediaStorage:GetFileList).
 -- The Text+ title is created past the end of the timeline (InsertFusionTitleIntoTimeline is a ripple insert),
 -- cut to length by a second insert, and moved onto the top video track "Cover" at the timeline start.
+-- Started by ChannelManager (Fusion RunScript) the global "resolve" may be missing: take it from bmd.
+if not resolve then pcall(function() resolve = bmd.scriptapp("Resolve") end) end
 local HOME = os.getenv("USERPROFILE") or os.getenv("HOME") or ""
 local SEP = os.getenv("USERPROFILE") and "\\" or "/"
 local DAVINCI = HOME .. SEP .. "Documents" .. SEP .. "DaVinci"
@@ -156,8 +158,11 @@ end
 
 -- A Text+ title of `length` frames, built past the end of the timeline (returns the item, still there).
 local function make_title(tl, fps, drop, length)
-  local stage = tl:GetEndFrame() + math.floor(fps * 10)
+  local stage = tl:GetEndFrame()  -- Resolve keeps the playhead at the timeline end at most
   tl:SetCurrentTimecode(frame_tc(stage, fps, drop))
+  -- Resolve may stop the playhead on the last frame instead of the end: an insert there would cut the last
+  -- clips, so nothing is inserted unless the playhead is exactly at the end.
+  if tl:GetCurrentTimecode() ~= frame_tc(stage, fps, drop) then return nil end
   local it = tl:InsertFusionTitleIntoTimeline("Text+")
   if not it or it:GetStart() ~= stage then
     local junk = items_from(tl, stage)

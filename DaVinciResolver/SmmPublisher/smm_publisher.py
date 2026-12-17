@@ -40,7 +40,9 @@ PROFILES_DIR = os.path.join(DATA_DIR, "projects")
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
-SCOPE = "https://www.googleapis.com/auth/youtube"
+# youtube.force-ssl is needed for captions.insert (subtitles upload); channels signed in before it was added must
+# sign in again (Change channel...) to upload subtitles.
+SCOPE = "https://www.googleapis.com/auth/youtube https://www.googleapis.com/auth/youtube.force-ssl"
 API = "https://www.googleapis.com/youtube/v3"
 UPLOAD_API = "https://www.googleapis.com/upload/youtube/v3"
 CHUNK = 8 * 1024 * 1024  # multiple of 256 KB
@@ -197,13 +199,46 @@ def save_profile(project, fields):
 
 # ---------------------------------------------------------------- OAuth
 
+QUOTA_REASONS = ("quotaExceeded", "dailyLimitExceeded")
+QUOTA_TEXT = "YouTube API daily quota is used up"
+
+
+def quota_reset_local():
+    """Local time of the next YouTube API quota reset (midnight Pacific time), e.g. '15:00'."""
+    try:
+        from zoneinfo import ZoneInfo
+        pacific = dt.datetime.now(ZoneInfo("America/Los_Angeles"))
+        reset = (pacific + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return reset.astimezone().strftime("%H:%M")
+    except Exception:  # no tz database: Pacific Standard Time (UTC-8)
+        utc = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=8)
+        reset = (utc + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0) + dt.timedelta(hours=8)
+        return reset.astimezone().strftime("%H:%M")
+
+
+def quota_hint(what="Run SmmPublisher again on this timeline"):
+    return ("The daily YouTube API quota of the plugin's Google project is used up (shared by all channels); "
+            "it resets at about %s local time. %s after that." % (quota_reset_local(), what))
+
+
+def is_quota(error):
+    """True for an ApiError (or its text) that says the daily YouTube API quota is used up."""
+    return bool(getattr(error, "quota", False)) or QUOTA_TEXT in str(error or "")
+
+
 class ApiError(Exception):
     def __init__(self, code, body):
-        self.code = code
+        self.code, self.reason = code, ""
         try:
-            msg = json.loads(body)["error"]["message"]
+            err = json.loads(body)["error"]
+            msg = err.get("message") or ""
+            self.reason = ((err.get("errors") or [{}])[0].get("reason")) or ""
         except Exception:
             msg = (body or "")[:300]
+        self.quota = self.reason in QUOTA_REASONS or "exceeded your quota" in (msg or "").lower()
+        if self.quota:
+            msg = QUOTA_TEXT
+        msg = re.sub(r"<[^>]+>", "", msg or "")  # Google puts HTML links into messages
         super().__init__("HTTP %s: %s" % (code, msg))
 
 
@@ -757,6 +792,33 @@ class YouTube:
         body = {"id": video_id, "snippet": metadata["snippet"], "status": metadata["status"]}
         self.call("PUT", API + "/videos", params={"part": "snippet,status"}, body=body)
 
+    def upload_caption(self, video_id, srt_path, language, name=""):
+        """captions.insert: the SRT as a subtitle track of the video; returns the caption id."""
+        boundary = "smmpublisher" + secrets.token_hex(8)
+        meta = json.dumps({"snippet": {"videoId": video_id, "language": language, "name": name, "isDraft": False}})
+        with open(srt_path, "rb") as f:
+            srt = f.read()
+        body = (("--%s\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n%s\r\n--%s\r\n"
+                 "Content-Type: application/octet-stream\r\n\r\n" % (boundary, meta, boundary)).encode("utf-8")
+                + srt + ("\r\n--%s--\r\n" % boundary).encode())
+        _, r = self.call("POST", UPLOAD_API + "/captions", params={"part": "snippet", "uploadType": "multipart"},
+                         data=body, ctype="multipart/related; boundary=" + boundary)
+        return (r or {}).get("id", "")
+
+    def set_privacy(self, video_id, privacy):
+        """Changes only the privacy of a video (the other status fields are read from YouTube and kept).
+        False when the video is gone."""
+        _, r = self.call("GET", API + "/videos", params={"part": "status", "id": video_id})
+        items = (r or {}).get("items") or []
+        if not items:
+            return False
+        stt = items[0].get("status") or {}
+        status = {k: stt[k] for k in ("embeddable", "license", "publicStatsViewable", "selfDeclaredMadeForKids",
+                                      "containsSyntheticMedia") if k in stt}
+        status["privacyStatus"] = privacy
+        self.call("PUT", API + "/videos", params={"part": "status"}, body={"id": video_id, "status": status})
+        return True
+
     def delete_video(self, video_id):
         """True when deleted or already gone (404)."""
         try:
@@ -808,12 +870,15 @@ def publish(job, progress, status, log=lambda text: None):
                     log("warning: YouTube: " + x)
             except Exception as e:
                 log(traceback.format_exc())
-                errors.append("YouTube: %s" % e)
+                errors.append("YouTube: %s" % e + (". " + quota_hint("Click Retry") if is_quota(e) else ""))
         if job.get("video_id"):
             links.append(("YouTube", "https://youtu.be/" + job["video_id"]))
             record_status(job)
-            w = delete_old_video(job, status)
+            w = upload_subtitles(job, job["video_id"], status)
             if w:
+                warnings.append("YouTube: " + w)
+                log("warning: YouTube: " + w)
+            for w in apply_update_mode(job, status):
                 warnings.append("YouTube: " + w)
                 log("warning: YouTube: " + w)
     if job.get("instagram"):
@@ -834,11 +899,12 @@ def publication(job):
     return {"VideoId": job["video_id"], "Url": "https://youtu.be/" + job["video_id"],
             "ChannelId": job.get("channel", ""), "ChannelTitle": job.get("channel_title", ""),
             "PublishedAt": job.get("publish_at") or dt.datetime.now().isoformat(timespec="seconds"),
-            "Title": job.get("title", "")}
+            "Title": job.get("title", ""), "Tags": ", ".join(job.get("tags") or []),
+            "Description": job.get("description", "")}
 
 
 def published_record(project, timeline, pipe=None):
-    """The current YouTube video of this timeline (pipeline: Publish.json of the episode, language entry; else the project profile)."""
+    """The current YouTube video of this timeline (pipeline: ChannelMetadata.json, episode localization; else the project profile)."""
     if pipe:
         if not pipe.get("published_video_id"):
             return None
@@ -849,8 +915,8 @@ def published_record(project, timeline, pipe=None):
 
 
 def record_status(job):
-    """Remembers where the video was published (once): pipeline episode -> <episode folder>\\Publish.json, language
-    entry (YouTubeVideoId, link, channel, date + the history in Publications), and the Published step in Status.json;
+    """Remembers where the video was published (once): pipeline episode -> ChannelMetadata.json, the language
+    localization (YouTubeVideoId, link, channel, date + PublicationHistory, newest first), and the Published step in Status.json;
     other projects -> the project profile."""
     if job.get("status_recorded"):
         return
@@ -858,10 +924,10 @@ def record_status(job):
     try:
         if st:
             ctx = pcore.context(st["project"], st["timeline"])
-            history = pcore.read_publish(ctx, st["lang"]).get("Publications") or []
+            history = pcore.read_publish(ctx, st["lang"]).get("PublicationHistory") or []
             pcore.update_publish(ctx, st["lang"], YouTubeVideoId=pub["VideoId"], YouTubeUrl=pub["Url"],
                                  YouTubeChannelId=pub["ChannelId"], YouTubeChannelTitle=pub["ChannelTitle"],
-                                 PublishedAt=pub["PublishedAt"], Publications=history + [pub],
+                                 PublishedAt=pub["PublishedAt"], PublicationHistory=[pub] + history,
                                  ThumbnailSet=bool(job.get("thumbnail_set")), ThumbnailError=job.get("thumbnail_error") or "")
             pcore.mark_step(ctx, "Published", lang=st["lang"])
         elif job.get("origin"):
@@ -875,31 +941,198 @@ def record_status(job):
         pcore.log_error("status")
 
 
-def delete_old_video(job, status=lambda s: None):
-    """After the new upload: deletes the previous video when the form was answered 'Yes, delete the old one'.
-    Returns a warning text or ''."""
-    old = job.get("delete_old")
-    if not old or job.get("old_deleted") or old.get("VideoId") == job.get("video_id"):
+VIDEO_ID_RE = re.compile(r"(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([A-Za-z0-9_-]{11})")
+
+
+def video_id_of(url):
+    """YouTube video id from a link (youtu.be/, watch?v=, shorts/, live/, embed/) or a bare 11-character id."""
+    url = (url or "").strip()
+    if re.fullmatch(r"[A-Za-z0-9_-]{11}", url):
+        return url
+    m = VIDEO_ID_RE.search(url)
+    return m.group(1) if m else ""
+
+
+def link_published_video(ctx, lang, url):
+    """A video published another way (by hand, another tool) becomes this language's publication: YouTubeVideoId,
+    YouTubeUrl, PublishedAt (now), LinkedManually + a PublicationHistory entry and the Published step.
+    An empty url removes the link (the history stays). Returns the stored link ("" when removed)."""
+    if not (url or "").strip():
+        pcore.update_publish(ctx, lang, YouTubeVideoId="", YouTubeUrl="", LinkedManually=False)
         return ""
-    status("YouTube: deleting the old video %s..." % old["VideoId"])
+    vid = video_id_of(url)
+    if not vid:
+        raise ValueError("Not a YouTube video link: " + url)
+    link = "https://youtu.be/" + vid
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    history = pcore.read_publish(ctx, lang).get("PublicationHistory") or []
+    pub = {"VideoId": vid, "Url": link, "ChannelId": "", "ChannelTitle": "", "PublishedAt": now,
+           "LinkedManually": True}
+    pcore.update_publish(ctx, lang, YouTubeVideoId=vid, YouTubeUrl=link, PublishedAt=now, LinkedManually=True,
+                         PublicationHistory=[pub] + history)
+    pcore.mark_step(ctx, "Published", lang=lang)
+    return link
+
+
+def update_published_metadata(ctx, lang, title, description, tags, privacy=None):
+    """ChannelManager 'Edit publication': title / description / tags (/ privacy) of the published video of one language
+    (videos.update; the other snippet and status fields are read from YouTube and kept). The texts go back to the
+    episode's localization; MetadataUpdatedAt and the latest PublicationHistory entry are updated."""
+    title, description = clean_text(title), clean_text(description)
+    if not title or len(title) > 100:
+        raise ValueError("Title: 1-100 characters")
+    if len(description.encode("utf-8")) > 5000:
+        raise ValueError("Description is longer than 5000 bytes")
+    tag_list = parse_tags(tags)
+    if tags_length(tag_list) > 500:
+        raise ValueError("Tags are longer than 500 characters")
+    pub = pcore.read_publish(ctx, lang)
+    vid = pub.get("YouTubeVideoId")
+    if not vid:
+        raise ValueError("This language is not published.")
+    yt = YouTube(Auth(pub.get("YouTubeChannelId") or None, store=pcore.publish_token_file(ctx["channel"], lang)))
+    _, r = yt.call("GET", API + "/videos", params={"part": "snippet,status", "id": vid})
+    items = (r or {}).get("items") or []
+    if not items:
+        raise RuntimeError("The video %s was not found on YouTube (deleted?)." % vid)
+    sn, stt = items[0].get("snippet") or {}, items[0].get("status") or {}
+    snippet = {k: sn[k] for k in ("categoryId", "defaultLanguage", "defaultAudioLanguage") if sn.get(k)}
+    snippet.update(title=title, description=description, tags=tag_list)
+    status = {k: stt[k] for k in ("privacyStatus", "embeddable", "license", "publicStatsViewable",
+                                  "selfDeclaredMadeForKids", "containsSyntheticMedia", "publishAt") if k in stt}
+    if privacy:
+        status["privacyStatus"] = privacy
+    yt.call("PUT", API + "/videos", params={"part": "snippet,status"}, body={"id": vid, "snippet": snippet, "status": status})
+    level = pcore.item_file(ctx["folder"])
+    for key, value in (("Title", title), ("Description", description), ("Tags", ", ".join(tag_list))):
+        pcore.save_override(ctx, level, [key + lang], value)
+    history = pub.get("PublicationHistory") or []
+    if history and history[0].get("VideoId") == vid:
+        history[0].update(Title=title, Description=description, Tags=", ".join(tag_list))
+    pcore.update_publish(ctx, lang, MetadataUpdatedAt=dt.datetime.now().isoformat(timespec="seconds"),
+                         PublicationHistory=history)
+    return pub.get("YouTubeUrl", "https://youtu.be/" + vid)
+
+
+def upload_subtitles(job, video_id, status=lambda s: None):
+    """Ticked 'Upload subtitles': the timeline's SRT goes to the video as a subtitle track (once per video).
+    Episode: SubtitlesUploaded / SubtitlesUploadedAt / CaptionId in ChannelMetadata. Returns a warning or ''."""
+    sub = job.get("subtitles")
+    if not sub or job.get("subtitles_uploaded") == video_id:
+        return ""
+    status("YouTube: uploading subtitles...")
     try:
-        YouTube(Auth(old.get("ChannelId") or job["channel"], store=old.get("ChannelStore") or job.get("channel_store"))
-                ).delete_video(old["VideoId"])
+        yt = YouTube(Auth(job.get("channel") or None, store=job.get("channel_store")))
+        caption = yt.upload_caption(video_id, sub["path"], sub["language"], sub.get("name", ""))
+    except ApiError as e:
+        if e.quota:
+            hint = " " + quota_hint("Click 'Update info only' with 'Upload subtitles' ticked")
+        elif e.code in (401, 403):
+            hint = " Sign in to the channel again (Change channel...) so the plugin may upload subtitles."
+        else:
+            hint = ""
+        return "Subtitles were not uploaded (%s).%s" % (e, hint)
     except Exception as e:
-        return "The old video %s was not deleted (%s) - delete it in YouTube Studio." % (old["Url"], e)
-    job["old_deleted"] = True
+        return "Subtitles were not uploaded (%s)." % e
+    job["subtitles_uploaded"] = video_id
     st = job.get("pipeline_status")
     if st:
         try:
-            ctx = pcore.context(st["project"], st["timeline"])
-            history = pcore.read_publish(ctx, st["lang"]).get("Publications") or []
-            for p in history:
-                if p.get("VideoId") == old["VideoId"]:
-                    p["DeletedAt"] = dt.datetime.now().isoformat(timespec="seconds")
-            pcore.update_publish(ctx, st["lang"], Publications=history)
+            pcore.update_publish(pcore.context(st["project"], st["timeline"]), st["lang"], SubtitlesUploaded=True,
+                                 SubtitlesUploadedAt=dt.datetime.now().isoformat(timespec="seconds"), CaptionId=caption)
         except Exception:
-            pcore.log_error("status delete")
+            pcore.log_error("status subtitles")
     return ""
+
+
+# Update mode of a repeated publication (new render + new upload); the cover / metadata buttons always change the
+# latest video only.
+UPDATE_MODES = {
+    "hard": "Hard update - delete the previous videos",
+    "hard_last": "Hard update - keep history, delete only last video",
+    "soft": "Soft update - hide the previous videos (private)",
+    "history": "History - keep the previous videos visible",
+}
+UPDATE_MODE_HELP = {
+    "hard": "after the new video is uploaded, the previous videos of this timeline are deleted from YouTube",
+    "hard_last": "after the new video is uploaded, only the last previous video is deleted from YouTube; "
+                 "the older ones stay as they are",
+    "soft": "after the new video is uploaded, the previous videos of this timeline become private "
+            "(hidden, but kept on the channel with their views and comments)",
+    "history": "the previous videos of this timeline stay on YouTube as they are",
+}
+
+
+def previous_videos(project, timeline, pipe=None):
+    """Videos of this timeline already on YouTube (not deleted), newest first: pipeline - PublicationHistory of the
+    language; other projects - the one remembered in the profile."""
+    if pipe:
+        try:
+            ctx = pcore.context(pipe["project"], pipe["timeline"])
+            history = pcore.read_publish(ctx, pipe["lang"]).get("PublicationHistory") or []
+        except Exception:
+            history = []
+        out = [dict(p, ChannelStore=pipe.get("channel_store", "")) for p in history
+               if p.get("VideoId") and not p.get("DeletedAt")]
+        if not out and pipe.get("published_video_id"):
+            out = [published_record(project, timeline, pipe)]
+        return out
+    rec = published_record(project, timeline)
+    return [rec] if rec else []
+
+
+def mark_history(job, video_id, **fields):
+    st = job.get("pipeline_status")
+    if not st:
+        return
+    try:
+        ctx = pcore.context(st["project"], st["timeline"])
+        history = pcore.read_publish(ctx, st["lang"]).get("PublicationHistory") or []
+        for p in history:
+            if p.get("VideoId") == video_id:
+                p.update(fields)
+        pcore.update_publish(ctx, st["lang"], PublicationHistory=history)
+    except Exception:
+        pcore.log_error("status history")
+
+
+def apply_update_mode(job, status=lambda s: None):
+    """After the new upload: hard - deletes the previous videos, soft - makes them private, history - nothing.
+    Each video is handled once (job["update_done"], so Retry skips it). Returns warning texts."""
+    mode = job.get("update_mode")
+    prev = job.get("previous_videos") or []
+    if not mode and job.get("delete_old"):  # job made by an older form
+        mode, prev = "hard", [job["delete_old"]]
+    if mode not in ("hard", "hard_last", "soft"):
+        return []
+    if mode == "hard_last":  # only the video that was current before this upload (else the newest in the history)
+        cand = [p for p in prev if p.get("VideoId") and p.get("VideoId") != job.get("video_id")]
+        prev = [p for p in cand if p.get("VideoId") == job.get("current_video")][:1] or cand[:1]
+        mode = "hard"
+    done, warnings = set(job.setdefault("update_done", [])), []
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    for old in prev:
+        vid = old.get("VideoId")
+        if not vid or vid == job.get("video_id") or vid in done:
+            continue
+        try:
+            yt = YouTube(Auth(old.get("ChannelId") or job["channel"], store=old.get("ChannelStore") or job.get("channel_store")))
+            if mode == "hard":
+                status("YouTube: deleting the previous video %s..." % vid)
+                yt.delete_video(vid)
+                mark_history(job, vid, DeletedAt=now, ReplacedBy=job["video_id"])
+            else:
+                status("YouTube: hiding the previous video %s..." % vid)
+                if yt.set_privacy(vid, "private"):
+                    mark_history(job, vid, HiddenAt=now, ReplacedBy=job["video_id"])
+                else:
+                    mark_history(job, vid, DeletedAt=now, DeletedManually=True)
+        except Exception as e:
+            warnings.append("The previous video %s was not %s (%s) - do it in YouTube Studio."
+                            % (old.get("Url") or vid, "deleted" if mode == "hard" else "hidden", e))
+            continue
+        job["update_done"].append(vid)
+    return warnings
 
 
 VERIFY_HINT = ("YouTube accepts custom covers only from a verified channel: verify it at https://www.youtube.com/verify, "
@@ -925,7 +1158,7 @@ def set_cover(yt, vid, path, status=lambda s: None):
             return ""
         except ApiError as e:
             err = str(e)
-            if e.code == 403:  # not allowed for this channel: retrying won't help
+            if e.code == 403:  # not allowed for this channel / quota used up: retrying won't help
                 return err
         except Exception as e:
             err = str(e)
@@ -942,14 +1175,7 @@ def publish_youtube(job, progress, status):
     status("YouTube: uploading video...")
     video = yt.upload_video(job["video"], build_metadata(job), job["notify"], progress)
     vid, warnings = video["id"], []
-    if job.get("thumbnail"):
-        err = set_cover(yt, vid, job["thumbnail"], status)
-        job["thumbnail_set"], job["thumbnail_error"] = not err, err
-        if err:
-            warnings.append("Cover not set (%s). %s" % (err, VERIFY_HINT))
-    else:
-        job["thumbnail_set"], job["thumbnail_error"] = False, "no cover frame was extracted"
-        warnings.append("No cover frame was extracted.")
+    job["video_id"] = vid  # a Retry after a later failure does not upload twice
     if job.get("playlist"):
         status("YouTube: adding to playlist...")
         try:
@@ -957,7 +1183,46 @@ def publish_youtube(job, progress, status):
             yt.add_to_playlist(yt.playlist_id(job["playlist"], privacy), vid)
         except Exception as e:
             warnings.append("Playlist not updated (%s)." % e)
+    if job.get("thumbnail"):
+        # A cover set right after the upload is often replaced by YouTube's own frame when the video finishes
+        # processing (Shorts especially) - the same image set later ('Set cover only') stays. So: wait until
+        # YouTube has processed the video, then set the cover (the same call as 'Set cover only').
+        done = wait_processed(yt, vid, status)
+        err = set_cover(yt, vid, job["thumbnail"], status)
+        job["thumbnail_set"], job["thumbnail_error"] = not err, err
+        if err:
+            hint = quota_hint("Click 'Set cover only'") if is_quota(err) else VERIFY_HINT
+            warnings.append("Cover not set (%s). %s" % (err, hint))
+        elif not done:
+            warnings.append("YouTube was still processing the video when the cover was set; if YouTube shows its own "
+                            "frame later, click 'Set cover only'.")
+    else:
+        job["thumbnail_set"], job["thumbnail_error"] = False, "no cover frame was extracted"
+        warnings.append("No cover frame was extracted.")
     return vid, warnings
+
+
+def wait_processed(yt, vid, status=lambda s: None, timeout=20 * 60, every=15):
+    """Waits until YouTube has finished processing the uploaded video (processingDetails / uploadStatus).
+    True when processed (or failed - nothing more to wait for), False on timeout."""
+    started = time.time()
+    while time.time() - started < timeout:
+        try:
+            _, r = yt.call("GET", API + "/videos", params={"part": "status,processingDetails", "id": vid})
+            item = ((r or {}).get("items") or [{}])[0]
+            proc = (item.get("processingDetails") or {}).get("processingStatus")
+            upload = (item.get("status") or {}).get("uploadStatus")
+            if proc in ("succeeded", "failed", "terminated") or upload in ("processed", "failed", "rejected"):
+                return True
+        except ApiError as e:
+            if e.quota:  # every further check fails too: don't wait 20 minutes for nothing
+                return False
+        except Exception:
+            pass
+        status("YouTube: processing the video, the cover is set after it (%d min)..."
+               % ((time.time() - started) // 60 + 1))
+        time.sleep(every)
+    return False
 
 
 # ---------------------------------------------------------------- UI
@@ -1035,10 +1300,21 @@ def run_form(state_path, result_path):
                       language=pipe.get("language", ""), youtube=True, instagram=False)
     published = published_record(project, state.get("timeline", ""), pipe)  # the video already on YouTube, if any
     source_refs = (pipe or {}).get("source_refs") or []  # timestamped source references of the Cutlist fragments
+    subs_file = (pipe or {}).get("subtitles_file") or ""  # SRT of this timeline (AutoSubtitles), may be uploaded
+
+    def subtitles_job():
+        return {"subtitles": {"path": subs_file, "language": (pipe or {}).get("language", ""),
+                              "name": (pipe or {}).get("lang", "")}}
+
+    def pipeline_status():
+        return {"project": pipe["project"], "timeline": pipe["timeline"], "lang": pipe["lang"]} if pipe else None
 
     root = tk.Tk()
     install_clipboard_support(root)
     refs_var = tk.BooleanVar(value=bool(pcore.plugin_config("SmmPublisher", {}).get("add_source_refs", True)))
+    subs_var = tk.BooleanVar(value=not (pipe or {}).get("subtitles_uploaded"))
+    stock_credits = (pipe or {}).get("stock_credits") or ""  # "Photos/videos: Pixabay — author" (VideoFiller)
+    credits_var = tk.BooleanVar(value=bool(pcore.plugin_config("SmmPublisher", {}).get("add_stock_credits", True)))
     root.title("SmmPublisher - " + project + (" (%s)" % pipe["lang"] if pipe else ""))
     frm = ttk.Frame(root, padding=12)
     frm.grid(sticky="nsew")
@@ -1340,6 +1616,13 @@ def run_form(state_path, result_path):
         ig_check.pack_forget()
         for w in frm.grid_slaves(row=13):
             w.grid_remove()
+    # Update mode: what a repeated Render & Publish does with the previous videos (not used by cover / info updates)
+    saved_mode = pcore.plugin_config("SmmPublisher", {}).get("update_mode") or "soft"
+    mode_var = tk.StringVar(value=UPDATE_MODES.get(saved_mode, UPDATE_MODES["soft"]))
+    if published:
+        ttk.Label(targets, text="Update mode").pack(side="left", padx=(24, 6))
+        ttk.Combobox(targets, textvariable=mode_var, values=list(UPDATE_MODES.values()), state="readonly",
+                     width=48).pack(side="left")
 
     status = ttk.Label(frm, foreground="gray")
     status.grid(row=15, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -1356,7 +1639,7 @@ def run_form(state_path, result_path):
                 raise RuntimeError("the channel is still not verified. " + VERIFY_HINT)
             err = set_cover(yt, p["published_video_id"], cover)
             if err:
-                raise RuntimeError(err)
+                raise RuntimeError(err + (". " + quota_hint("Click 'Set cover only' again") if is_quota(err) else ""))
             ctx = pcore.context(p["project"], p["timeline"])
             pcore.update_publish(ctx, p["lang"], ThumbnailSet=True, ThumbnailError="")
         except Exception as e:
@@ -1390,35 +1673,23 @@ def run_form(state_path, result_path):
                 "of this timeline (make it with YoutubeCover).\n\nWithout it the first frame of the video becomes "
                 "the YouTube cover.\n\nYes - publish without the cover\nNo - cancel", icon="warning", parent=root):
             return
-        if pipe and pipe.get("published_url"):
-            cover = pipe.get("cover_file") or ""
-            if pipe.get("published_video_id") and not pipe.get("thumbnail_set") and os.path.isfile(cover):
-                choice = messagebox.askyesnocancel(
-                    "SmmPublisher", "This language (%s) is already published, but its cover was not set:\n%s\n\n"
-                    "Yes - set the cover only (on the published video)\nNo - publish the video again\nCancel - nothing"
-                    % (pipe["lang"], pipe["published_url"]), parent=root)
-                if choice is None:
-                    return
-                if choice:
-                    return set_cover_only(pipe, cover)
-        delete_old = None
-        if published and job["youtube"]:  # published before: ask what happens to that video
-            choice = messagebox.askyesnocancel(
-                "SmmPublisher", "This timeline is already published on YouTube:\n%s\n(%s, %s)\n\n"
-                "Delete the old video?\n\nYes - publish the new one, then delete the old one\n"
-                "No - publish the new one and keep the old one\nCancel - publish nothing\n\n"
-                "To change only the title, description or tags use 'Update info only'."
-                % (published.get("Url"), published.get("ChannelTitle") or published.get("ChannelId") or "?",
-                   published.get("PublishedAt") or "?"), parent=root)
-            if choice is None:
-                return
-            if choice:
-                delete_old = dict(published)
+        # Render & Publish does exactly what the form says: the cover alone goes through 'Set cover only', the previous
+        # videos are handled by the chosen Update mode - no extra questions here.
+        mode = next((k for k, v in UPDATE_MODES.items() if v == mode_var.get()), "soft")
+        prev = previous_videos(project, state.get("timeline", ""), pipe) if published and job["youtube"] else []
+        try:
+            cfg = pcore.plugin_config("SmmPublisher", {})
+            cfg["update_mode"] = mode
+            pcore.save_plugin_config("SmmPublisher", cfg)
+        except Exception:
+            pass
         job.update(channel=fields["channel"], channel_title=chan_var.get(),
                    instagram_account=fields["instagram_account"], instagram_username=ig_var.get(),
                    origin={"project": project, "timeline": state.get("timeline", "")})
-        if delete_old:
-            job["delete_old"] = delete_old
+        if prev:
+            job.update(update_mode=mode, previous_videos=prev, current_video=(published or {}).get("VideoId", ""))
+        if subs_var.get() and subs_file:
+            job.update(subtitles_job())
         if pipe:
             job.update(channel_store=pipe["channel_store"], instagram=False, pipeline_status={
                 "project": pipe["project"], "timeline": pipe["timeline"], "lang": pipe["lang"]})
@@ -1451,13 +1722,13 @@ def run_form(state_path, result_path):
                     "\n\nPublish anyway?", parent=root):
                 publish_btn.state(["!disabled"])
                 return
-        save_texts(fields)  # episode: back into SourceOrEpisodeSettings; other projects: the profile
+        save_texts(fields)  # episode: back into its localization in ChannelMetadata; other projects: the profile
         with open(result_path, "w", encoding="utf-8") as f:
             json.dump(job, f, ensure_ascii=False, indent=2)
         root.destroy()
 
     def save_texts(fields):
-        """Episode: the edited title / description / tags go back to SourceOrEpisodeSettings of the language."""
+        """Episode: the edited title / description / tags go back to the episode's localization (ChannelMetadata)."""
         if not pipe:
             return save_profile(project, fields)
         try:
@@ -1475,17 +1746,18 @@ def run_form(state_path, result_path):
         try:
             cfg = pcore.plugin_config("SmmPublisher", {})
             cfg["add_source_refs"] = bool(refs_var.get())
+            cfg["add_stock_credits"] = bool(credits_var.get())
             pcore.save_plugin_config("SmmPublisher", cfg)
         except Exception:
             pass
-        if not refs_var.get():
-            return job
-        new = [r for r in source_refs if r not in job["description"]]
+        new = [r for r in source_refs if r not in job["description"]] if refs_var.get() else []
+        if stock_credits and credits_var.get() and stock_credits not in job["description"]:
+            new.append(stock_credits)  # authors of the stock photos / videos, as Pexels and Pixabay ask
         if new:
             job["description"] = (job["description"].rstrip() + "\n\n" if job["description"].strip() else "") + "\n".join(new)
             if len(job["description"].encode("utf-8")) > 5000:
-                raise ValueError("Description with the source references is longer than 5000 bytes - "
-                                 "shorten it or untick 'Add timestamped source reference'.")
+                raise ValueError("Description with the source references / stock credits is longer than 5000 bytes - "
+                                 "shorten it or untick 'Add timestamped source reference' / 'Add stock credits'.")
         return job
 
     def on_update_info():
@@ -1511,18 +1783,66 @@ def run_form(state_path, result_path):
         if pipe:
             pcore.update_publish(pcore.context(pipe["project"], pipe["timeline"]), pipe["lang"],
                                  MetadataUpdatedAt=dt.datetime.now().isoformat(timespec="seconds"))
-        messagebox.showinfo("SmmPublisher", "Video info updated:\n" + published.get("Url", ""), parent=root)
+        warn = ""
+        if subs_var.get() and subs_file:
+            status.config(text="YouTube: uploading subtitles...")
+            root.update()
+            warn = upload_subtitles(dict(subtitles_job(), channel=published.get("ChannelId") or fields["channel"],
+                                         channel_store=published.get("ChannelStore") or (pipe or {}).get("channel_store"),
+                                         pipeline_status=pipeline_status()), published["VideoId"])
+        messagebox.showinfo("SmmPublisher", "Video info updated:\n" + published.get("Url", "")
+                            + ("\n\n" + warn if warn else ""), parent=root)
         root.destroy()  # no result file -> nothing is rendered
 
     ttk.Button(buttons, text="Cancel", command=root.destroy).pack(side="right", padx=(6, 0))
     publish_btn = ttk.Button(buttons, text="Render & Publish", command=on_publish)
     publish_btn.pack(side="right")
+    if subs_file:  # the timeline has an SRT (AutoSubtitles)
+        ttk.Checkbutton(buttons, text="Upload subtitles" + (" (uploaded)" if (pipe or {}).get("subtitles_uploaded") else ""),
+                        variable=subs_var).pack(side="left", padx=(0, 12))
     if source_refs:  # episode with Cutlist fragments
         ttk.Checkbutton(buttons, text="Add timestamped source reference (%d)" % len(source_refs),
                         variable=refs_var).pack(side="left", padx=(0, 12))
+    if stock_credits:  # VideoFiller put stock photos / videos on this timeline
+        ttk.Checkbutton(buttons, text="Add stock credits", variable=credits_var).pack(side="left", padx=(0, 12))
+    def on_cover_only():
+        """Publishes only the cover (thumbnail) of the video already on YouTube: no render, no upload, no metadata.
+        The image: the cover saved by YoutubeCover (Covers/<timeline>_cover.png) or the first frame of the last
+        render (Renders/<timeline>_cover.jpg) - whichever is newer."""
+        files = [f for f in (pipe.get("saved_cover_file"), pipe.get("cover_file")) if f and os.path.isfile(f)]
+        if not files:
+            return messagebox.showerror(
+                "SmmPublisher", "There is no cover image for this timeline yet.\n\nIn YoutubeCover click "
+                "'Save existing cover to file' (or tick 'Also save the cover to a file'), then try again.", parent=root)
+        cover = max(files, key=os.path.getmtime)
+        when = dt.datetime.fromtimestamp(os.path.getmtime(cover)).strftime("%Y-%m-%d %H:%M")
+        if not messagebox.askyesno(
+                "SmmPublisher", "Set this image as the cover of the published video?\n\n%s\n(%s)\n\nVideo: %s\n\n"
+                "Only the cover changes: no render, no upload, the title and description stay."
+                % (cover, when, pipe.get("published_url")), parent=root):
+            return
+        if os.path.getsize(cover) > 2 * 1024 * 1024 or not cover.lower().endswith((".jpg", ".jpeg")):
+            ffmpeg = pcore.find_ffmpeg()  # YouTube takes JPEG/PNG up to 2 MB: make a JPEG next to the render
+            jpg = os.path.splitext(pipe.get("cover_file") or cover)[0] + "_upload.jpg"
+            for q in (2, 5, 9):
+                if ffmpeg:
+                    pcore.run_hidden([ffmpeg, "-y", "-v", "error", "-i", cover, "-frames:v", "1", "-q:v", str(q), jpg])
+                if os.path.isfile(jpg) and os.path.getsize(jpg) <= 2 * 1024 * 1024:
+                    cover = jpg
+                    break
+        cover_btn.state(["disabled"])
+        set_cover_only(pipe, cover)  # closes the form when the cover is set
+        try:
+            cover_btn.state(["!disabled"])
+        except tk.TclError:
+            pass
+
     update_btn = ttk.Button(buttons, text="Update info only", command=on_update_info)
+    cover_btn = ttk.Button(buttons, text="Set cover only", command=on_cover_only)
     if published:  # only for a timeline that is already on YouTube
         update_btn.pack(side="right", padx=(0, 6))
+        if pipe and pipe.get("published_video_id"):
+            cover_btn.pack(side="right", padx=(0, 6))
         ttk.Label(buttons, text="Published: " + published.get("Url", ""), foreground="gray").pack(side="left", padx=(0, 12))
     root.bind("<Escape>", lambda e: root.destroy())
     bring_to_front(root)

@@ -28,8 +28,8 @@ Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
 # ---------------------------------------------------------------- files
 Copy-Item (Join-Path $src "Pipeline\*") $serviceDir -Force -Exclude "__pycache__"
 $pluginNames = "CreateNewChannel", "CreateNewSource", "CreateNewEpisode", "YoutubeVideoDownloader", "FishVoiceover",
-               "AiVideoReconstructor", "AutoSubtitles", "YoutubeCover", "SmmPublisher", "VideoFiller", "TextFiller", "ProjectMigration", "ClipDubber",
-               "VideoLocalizer"
+               "AiVideoReconstructor", "AutoSubtitles", "YoutubeCover", "SmmPublisher", "VideoFiller", "TextFiller", "ProjectMigration", "LegacyImport", "ClipDubber",
+               "VideoLocalizer", "ChannelManager", "CornerBlur"
 foreach ($p in $pluginNames) {
     $dest = Join-Path $plugins $p
     New-Item -ItemType Directory -Force $dest | Out-Null
@@ -128,6 +128,11 @@ if ($LASTEXITCODE -ne 0) {
     "Installing yt-dlp (YoutubeVideoDownloader)..."
     & $py -m pip install --quiet --disable-pip-version-check yt-dlp *> $null
 }
+& $py -c "import num2words" *> $null
+if ($LASTEXITCODE -ne 0) {
+    "Installing num2words (AutoSubtitles: numbers as words)..."
+    & $py -m pip install --quiet --disable-pip-version-check num2words *> $null
+}
 $ErrorActionPreference = "Stop"
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) { Write-Warning "ffmpeg is not on PATH: winget install Gyan.FFmpeg" }
 
@@ -143,4 +148,4 @@ Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $logon, $rep
 Start-Sleep -Milliseconds 500
 schtasks /run /tn $taskName | Out-Null
 "Installed. Service: $pyw $service (task '$taskName'). Log: $(Join-Path $app 'Logs\service.log')"
-"Workspace > Scripts > ProductionPipeline: CreateNewChannel, CreateNewSource, CreateNewEpisode, YoutubeVideoDownloader, FishVoiceover, VideoFiller, TextFiller, AiVideoReconstructor, AutoSubtitles, AutoSubtitlesStyle, YoutubeCover, SmmPublisher, ClipDubber, VideoLocalizer"
+"Workspace > Scripts > ProductionPipeline: CreateNewChannel, CreateNewSource, CreateNewEpisode, YoutubeVideoDownloader, FishVoiceover, VideoFiller, TextFiller, AiVideoReconstructor, AutoSubtitles, AutoSubtitlesStyle, YoutubeCover, SmmPublisher, ClipDubber, VideoLocalizer, ChannelManager"

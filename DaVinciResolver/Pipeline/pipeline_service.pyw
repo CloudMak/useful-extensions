@@ -26,8 +26,11 @@ PLUGIN_MODULES = {
     "VideoFiller": "video_filler",
     "TextFiller": "text_filler",
     "ProjectMigration": "project_migration",
+    "LegacyImport": "legacy_import",
     "ClipDubber": "clip_dubber",
     "VideoLocalizer": "video_localizer",
+    "ChannelManager": "channel_manager",
+    "CornerBlur": "corner_blur",
 }
 
 
@@ -65,6 +68,7 @@ class Service:
         self.root = tk.Tk()
         self.root.withdraw()
         core.install_clipboard_support(self.root)
+        core.migrate_all()  # old ChannelSettings / SourceOrEpisodeSettings / Publish / ProjectIndex -> ChannelMetadata
         self.handlers = load_plugins()
         self.tags = tuple(p.encode() + b"_" for p in self.handlers)
         self.seen = set()
@@ -104,8 +108,8 @@ class Service:
                 if not mod:
                     continue
                 parts[0] = head
-                if kind == "MSG":
-                    self.show_message(getattr(mod, "TITLE", prefix), "\n".join(parts[1:]))
+                if kind in ("MSG", "INFO"):  # <PREFIX>_MSG = error box, <PREFIX>_INFO = information box
+                    self.show_message(getattr(mod, "TITLE", prefix), "\n".join(parts[1:]), error=kind == "MSG")
                     continue
                 key = head + ":" + (parts[1] if len(parts) > 1 else "")
                 if key in self.seen:

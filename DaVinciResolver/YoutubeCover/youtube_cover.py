@@ -3,7 +3,7 @@
 # COVER_REQ line into Resolve's log (printerr); PipelineService shows this title form and answers with tiny marker
 # WAVs in the queue whose names carry the percent-encoded title and style (read via MediaStorage:GetFileList).
 # The Lua script then builds the Text+ cover on the first frame(s).
-# The title comes from SourceOrEpisodeSettings (Title<Lang>, language of the active timeline); a title edited here
+# The title comes from the episode's localization (ChannelMetadata, language of the active timeline); a title edited here
 # is saved back there (SmmPublisher reads it from there too).
 import ctypes, datetime, glob, json, os, re, time, traceback, wave
 import tkinter as tk
@@ -344,10 +344,11 @@ class CoverWindow(tk.Toplevel):
         self.cfg["max_chars"] = max(4, self.cfg["max_chars"])
         self.cfg["frames"] = max(1, self.cfg["frames"])
         save_config(self.cfg)
-        if self.ctx.get("kind") in ("Source", "Episode"):  # edited title goes back to SourceOrEpisodeSettings
+        if self.ctx.get("kind") in ("Source", "Episode"):  # edited title goes back to the episode's localization
             core.save_override(self.ctx, core.item_file(self.ctx["folder"]), ["Title" + self.ctx["lang"]],
                                " ".join(text.split()))
             core.mark_step(self.ctx, "Cover")
+            core.set_localization(self.ctx, self.ctx["lang"], coverCreated=True)  # only YoutubeCover writes it
         self.answered = True
         send_answer(self.req_id, self.cfg, layout_title(text, self.cfg), plain_title(text, self.cfg),
                     self.target_file() if self.save_file.get() else "")

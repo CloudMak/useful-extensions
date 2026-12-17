@@ -13,6 +13,12 @@ Template structure). README.md has the overview.
   Workspace > Scripts). Run after every change.
 
 ## Rules
+- Channel / source / episode data lives in `Channel_<name>/ChannelMetadata.json` (`_Sources/ChannelMetadata.json` for
+  common sources): read via `core.settings` / `core.read_publish` / `core.get_localization`, write via `core.save_override`,
+  `core.update_publish`, `core.set_localization`, `core.update_meta` (lock file + atomic). No ChannelSettings.json,
+  SourceOrEpisodeSettings.json, Publish.json or ProjectIndex.json any more (migrated to *.bak by `core.migrate_all`).
+  localized / coverCreated / subtitlesCreated / publishInfo.youtube: only VideoLocalizer / YoutubeCover / AutoSubtitles /
+  SmmPublisher write them.
 - Track names only from `TrackNames` (PascalCase, Template structure page); plugins don't invent tracks.
 - No OS paths outside `pipeline_core.Paths`; data paths via `core.to_rel` / `core.to_abs`.
 - Plugin defaults: `core.plugin_config(PLUGIN, DEFAULTS, ctx)` / `core.save_plugin_config`; content settings

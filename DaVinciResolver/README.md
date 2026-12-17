@@ -10,13 +10,14 @@ Cutlist, Plugins, Template structure). All of them run through one background se
 | YoutubeVideoDownloader | `YoutubeVideoDownloader/` | yt-dlp into the Source folder, link + author saved, clip on the `Source` track |
 | CreateNewEpisode | `CreateNewEpisode/` | episode folder, Cutlist.xml, transcripts, Resolve project, clips on `SourceFragments`, labels on `Labels` |
 | FishVoiceover | `FishVoiceover/` | fish.audio voiceover (drama-3, voice per language, Improve with AI) on `NarratorVoice` |
-| VideoFiller | `VideoFiller/` | from the playhead to the next picture clip (or to the end of the audio): N-second pieces of `_Shared/Fillers` on `VideoFillers` |
+| VideoFiller | `VideoFiller/` | from the playhead to the next picture clip (or to the end of the audio): N-second pieces of `_Shared/Fillers` on `VideoFillers`; Pexels mode: associative photos / videos by the subtitles (OpenAI + pexels.com), files in `<episode>/VideoFillersPexels`, re-used by VideoLocalizer |
 | TextFiller | `TextFiller/` | text over the whole length of the selected audio, Text+ on a dark background (presets, sliders, 9:16 preview, text from a NarratorVoice marker) on `TextFillers` |
 | AiVideoReconstructor | `AiVideoReconstructor/` | HeyGen reconstruction on the `ReconstructedFragments` tracks, Cutlist + Usage |
 | AutoSubtitles, AutoSubtitlesStyle | `AutoSubtitles/` | faster-whisper subtitles on `Subtitles` |
 | YoutubeCover | `YoutubeCover/` | cover title from SourceOrEpisodeSettings (saved back when edited) on `Cover` |
 | SmmPublisher | `SmmPublisher/` | texts + channel of the timeline's language, render, -14 LUFS, YouTube upload, Status.json |
 | ClipDubber | `ClipDubber/` | translated dub of a fragment fitted to its length (phrases from transcript words, OpenAI, Fish, atempo) on `SourceFragmentsTranslation`; `dub_clip()` for VideoLocalizer |
+| ChannelManager | `ChannelManager/` | list of the channel's episodes with the state of every language (localized, cover, subtitles, published, subtitles uploaded); opens an episode + language and starts YoutubeCover / AutoSubtitles / VideoLocalizer / SmmPublisher; edits the metadata of a published video; links a video published another way to an episode + language; opens an episode in Resolve, edits its title / tags (node `title` / `tags`), marks it for deletion (`markedForDeletion` in the episode node, struck-through row) |
 | VideoLocalizer | `VideoLocalizer/` | Workflow Translate: `Timeline_<Lang>` from the main timeline - translated meta, narrator voice-over (later clips shift), ClipDubber dubs, original speech -15 dB, labels, translated text slides, cover, subtitles from the translated text |
 
 ## Install (Windows)
@@ -42,7 +43,7 @@ The free Resolve's Lua has no file I/O, processes, HTTP or UI. Each menu script 
 
 `Pipeline/pipeline_core.py` is the shared library: OS paths (the only place with them), the settings hierarchy
 `BasePluginDefaultSettings → GeneralSettings → ChannelSettings → SourceOrEpisodeSettings` (a level stores only what
-it changes, empty = inherited), `ProjectIndex.json` (Resolve project → folder), `Status.json`, `Usage.json`,
+it changes, empty = inherited), `ChannelMetadata.json` per channel (channel settings, sources, episodes, their texts per language and YouTube publications; replaces ChannelSettings / SourceOrEpisodeSettings / Publish / ProjectIndex), `Status.json`, `Usage.json`,
 `Cutlist.xml`, the marker protocol and UI helpers. `Pipeline/transcripts.py` makes `Transcripts/<ClipId>.json` and
 syncs the Cutlist with `SourceFragments`.
 

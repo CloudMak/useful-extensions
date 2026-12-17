@@ -120,8 +120,11 @@ class DownloadWindow(tk.Toplevel):
         self.quality = tk.StringVar(value="1080p")
         ttk.Combobox(frm, textvariable=self.quality, values=list(QUALITIES), state="readonly", width=10).grid(
             row=1, column=1, sticky="w", pady=4)
-        note = "" if self.ctx.get("kind") == "Source" else "  (not a Source project)"
-        ttk.Label(frm, text="Saves to " + self.folder + note, foreground="#666").grid(row=2, column=0, columnspan=2, sticky="w")
+        is_source = self.ctx.get("kind") == "Source"
+        note = "" if is_source else ("\nThis project is not a Source project: CreateNewEpisode can't use it. "
+                                     "Create one with CreateNewSource (from the Template project) first.")
+        ttk.Label(frm, text="Saves to " + self.folder + note, foreground="#666" if is_source else "#a00",
+                  justify="left").grid(row=2, column=0, columnspan=2, sticky="w")
         self.status = ttk.Label(frm, foreground="#666")
         self.status.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
         btns = ttk.Frame(frm)

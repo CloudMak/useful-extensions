@@ -194,8 +194,11 @@ end
 
 -- A Text+ title of at most `length` frames built past the end of the timeline (ripple insert, cut by a 2nd insert).
 local function make_title(tl, fps, drop, length)
-  local stage = tl:GetEndFrame() + math.floor(fps * 10)
+  local stage = tl:GetEndFrame()  -- Resolve keeps the playhead at the timeline end at most
   tl:SetCurrentTimecode(frame_tc(stage, fps, drop))
+  -- Resolve may stop the playhead on the last frame instead of the end: an insert there would cut the last
+  -- clips, so nothing is inserted unless the playhead is exactly at the end.
+  if tl:GetCurrentTimecode() ~= frame_tc(stage, fps, drop) then return nil end
   local it = tl:InsertFusionTitleIntoTimeline("Text+")
   if not it or it:GetStart() ~= stage then
     local junk = items_from(tl, stage)
